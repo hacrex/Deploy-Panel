@@ -119,10 +119,6 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "unable to parse body")
 		return
 	}
-	if len(req.Secrets) > 0 {
-		writeError(w, http.StatusBadRequest, "site.secrets_not_supported", "secret storage is not available yet")
-		return
-	}
 	actor := actorFromRequest(r)
 	teamID := req.TeamID
 	if teamID == "" {
@@ -142,6 +138,7 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 		Limits:  req.Limits,
 		Domains: req.Domains,
 		Env:     req.Env,
+		Secrets: req.Secrets,
 	})
 	if err != nil {
 		s.writeSiteError(w, err)

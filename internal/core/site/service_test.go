@@ -17,6 +17,7 @@ type memStore struct {
 	sites   map[string]*Site
 	domains map[string][]Domain
 	env     map[string]map[string]string
+	sec     map[string]map[string]string
 }
 
 func newMemStore() *memStore {
@@ -24,10 +25,11 @@ func newMemStore() *memStore {
 		sites:   map[string]*Site{},
 		domains: map[string][]Domain{},
 		env:     map[string]map[string]string{},
+		sec:     map[string]map[string]string{},
 	}
 }
 
-func (m *memStore) Create(_ context.Context, s *Site, ds []Domain, env map[string]string) error {
+func (m *memStore) Create(_ context.Context, s *Site, ds []Domain, env map[string]string, secrets map[string]string) error {
 	for _, other := range m.sites {
 		if other.TeamID == s.TeamID && other.Slug == s.Slug {
 			return ErrConflict
@@ -41,6 +43,9 @@ func (m *memStore) Create(_ context.Context, s *Site, ds []Domain, env map[strin
 	m.domains[s.ID] = append([]Domain(nil), ds...)
 	if len(env) > 0 {
 		m.env[s.ID] = env
+	}
+	if len(secrets) > 0 {
+		m.sec[s.ID] = secrets
 	}
 	return nil
 }

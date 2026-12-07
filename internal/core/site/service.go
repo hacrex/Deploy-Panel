@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/OWNER/deploypanel/internal/secrets"
 )
 
 // Actor is the authenticated caller. Roles maps team id -> membership role
@@ -45,10 +47,18 @@ var (
 // Service is the Site business logic: validation, authorization, state rules
 // and revision bumps. Persistence is delegated to a Store.
 type Service struct {
-	store Store
+	store    Store
+	secrets  *secrets.Service // nil means secret writes are rejected
 }
 
 func NewService(store Store) *Service { return &Service{store: store} }
+
+// WithSecrets enables encrypted secret storage. Secrets are encrypted at rest
+// using the master key from DP_SECRET_KEY_FILE and never returned by GET.
+func (s *Service) WithSecrets(svc *secrets.Service) *Service {
+	s.secrets = svc
+	return s
+}
 
 // CreateInput is the validated shape of a create request.
 type CreateInput struct {
@@ -61,6 +71,9 @@ type CreateInput struct {
 	Limits  Limits
 	Domains []string
 	Env     map[string]string
+	// Secrets are encrypted at rest and never returned by GET. Requires
+	// Service.WithSecrets to be configured; otherwise writes are rejected.
+	Secrets map[string]string
 }
 
 // UpdateInput carries optional changes. Nil fields are left untouched.
@@ -87,13 +100,16 @@ func validSlug(s string) bool {
 }
 
 // Create validates the input, checks the caller's role and persists a draft
-// Site with its domains and plain environment variables.
+// Site with its domains, plain environment variables and encrypted secrets.
 func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (*Site, error) {
 	if !CanWrite(actor.Role(in.TeamID)) {
 		return nil, ErrForbidden
 	}
 	if err := validateCreate(in); err != nil {
 		return nil, err
+	}
+	if len(in.Secrets) > 0 && s.secrets == nil {
+		return nil, fmt.Errorf("%w: secret encryption not configured", ErrInvalidInput)
 	}
 	domains, err := normalizeDomains(in.Domains)
 	if err != nil {
@@ -114,7 +130,14 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (*Sit
 		CreatedAt:    time.Now().UTC(),
 		UpdatedAt:    time.Now().UTC(),
 	}
-	if err := s.store.Create(ctx, si, domains, in.Env); err != nil {
+	encryptedSecrets := in.Secrets
+	if s.secrets != nil {
+		encryptedSecrets, err = s.secrets.EncryptMap(in.Secrets)
+		if err != nil {
+			return nil, fmt.Errorf("encrypt secrets: %w", err)
+		}
+	}
+	if err := s.store.Create(ctx, si, domains, in.Env, encryptedSecrets); err != nil {
 		return nil, err
 	}
 	return si, nil

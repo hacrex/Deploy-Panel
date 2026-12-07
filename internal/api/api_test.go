@@ -499,16 +499,24 @@ func TestCreateSiteRoute(t *testing.T) {
 	}
 }
 
-func TestCreateSiteRejectsSecretsUntilSupported(t *testing.T) {
-	fake := &fakeSiteService{}
+func TestCreateSiteAcceptsSecrets(t *testing.T) {
+	var gotSecrets map[string]string
+	fake := &fakeSiteService{
+		createFn: func(_ context.Context, _ site.Actor, in site.CreateInput) (*site.Site, error) {
+			gotSecrets = in.Secrets
+			return &site.Site{ID: "s1", TeamID: "t1", Slug: "app", Name: "App", Type: site.TypeContainer,
+				State: site.StateDraft, Desired: site.DesiredRunning, Spec: in.Spec, SpecRevision: 1,
+				CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}, nil
+		},
+	}
 	s := siteServer(t, fake)
 	body := `{"slug":"app","name":"App","type":"container","spec":{"image":"x","port":1},"secrets":{"DB":"pw"}}`
 	resp := serve(s, "POST", "/v1/sites", body, []*http.Cookie{{Name: "dp_session", Value: "tok"}}, "")
-	if resp.StatusCode != http.StatusBadRequest {
+	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status %d body %s", resp.StatusCode, bodyString(t, resp))
 	}
-	if !strings.Contains(bodyString(t, resp), "secrets_not_supported") {
-		t.Errorf("unexpected body: %s", bodyString(t, resp))
+	if gotSecrets["DB"] != "pw" {
+		t.Errorf("secrets = %v, want DB=pw passed through", gotSecrets)
 	}
 }
 

@@ -39,9 +39,9 @@ Legend: `[ ]` open · `[x]` done · `P0` blocks usable product · `P1` v0.1 · `
 - [x] Domain validation + uniqueness (hostname, path_prefix)
 
 ### 6. Encrypted secrets
-- [ ] Secret encryption service (encrypt/decrypt at rest)
-- [ ] Encrypted secret storage; writes rejected until service exists (current behavior kept)
-- [ ] Secrets never returned by GET endpoints
+- [x] Secret encryption service (encrypt/decrypt at rest)
+- [x] Encrypted secret storage; writes rejected until service exists
+- [x] Secrets never returned by GET endpoints
 
 ### 7. Deployment pipeline
 - [ ] Site create → deploy for image, Dockerfile and Compose

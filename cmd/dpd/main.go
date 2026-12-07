@@ -24,6 +24,7 @@ import (
 	"github.com/OWNER/deploypanel/internal/core/site"
 	"github.com/OWNER/deploypanel/internal/logging"
 	"github.com/OWNER/deploypanel/internal/module"
+	"github.com/OWNER/deploypanel/internal/secrets"
 	"github.com/OWNER/deploypanel/internal/store"
 )
 
@@ -105,6 +106,14 @@ func main() {
 	}
 
 	siteSvc := site.NewService(site.NewDBStore(db))
+	if cfg.SecretKeyFile != "" {
+		secSvc, err := secrets.New(cfg.SecretKeyFile)
+		if err != nil {
+			log.Fatalf("secrets: %v", err)
+		}
+		siteSvc.WithSecrets(secSvc)
+		logger.Info("secret encryption enabled")
+	}
 	apiSrv := api.New(svc, &cfg,
 		api.WithVersion(version),
 		api.WithDBPing(db.PingContext),

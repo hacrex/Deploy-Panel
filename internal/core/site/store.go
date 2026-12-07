@@ -15,7 +15,7 @@ import (
 // Store is the persistence port for Sites. It mirrors the IAM store pattern:
 // SQL lives here, business rules and authorization live in the service.
 type Store interface {
-	Create(ctx context.Context, s *Site, domains []Domain, env map[string]string) error
+	Create(ctx context.Context, s *Site, domains []Domain, env map[string]string, secrets map[string]string) error
 	Get(ctx context.Context, id string) (*Site, error)
 	List(ctx context.Context, f ListFilter) ([]Site, error)
 	Update(ctx context.Context, s *Site) error
@@ -51,7 +51,7 @@ func NewDBStore(db *sql.DB) *DBStore { return &DBStore{db: db} }
 const siteColumns = `id, team_id, node_id, parent_site_id, slug, name, type, state, desired_state,
 	spec, spec_revision, limits, system_user, system_uid, created_by, created_at, updated_at, deleted_at`
 
-func (s *DBStore) Create(ctx context.Context, si *Site, domains []Domain, env map[string]string) error {
+func (s *DBStore) Create(ctx context.Context, si *Site, domains []Domain, env map[string]string, secrets map[string]string) error {
 	if si.ID == "" {
 		si.ID = id.New()
 	}
@@ -114,6 +114,14 @@ func (s *DBStore) Create(ctx context.Context, si *Site, domains []Domain, env ma
 	for k, v := range env {
 		_, err = tx.ExecContext(ctx,
 			`INSERT INTO site_env (site_id, key, value, is_secret, updated_at) VALUES (?, ?, ?, 0, ?)`,
+			si.ID, k, v, fmtTime(now))
+		if err != nil {
+			return err
+		}
+	}
+	for k, v := range secrets {
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO site_env (site_id, key, value, is_secret, updated_at) VALUES (?, ?, ?, 1, ?)`,
 			si.ID, k, v, fmtTime(now))
 		if err != nil {
 			return err
