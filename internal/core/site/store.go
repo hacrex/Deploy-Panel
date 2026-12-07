@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/OWNER/deploypanel/internal/deploy"
 	"github.com/OWNER/deploypanel/internal/id"
 )
 
@@ -24,6 +25,7 @@ type Store interface {
 	AddDomain(ctx context.Context, siteID string, d Domain) error
 	RemoveDomain(ctx context.Context, siteID, domainID string) error
 	SetPrimaryDomain(ctx context.Context, siteID, domainID string) error
+	ListDeployments(ctx context.Context, siteID string, limit int, cursor string) ([]deploy.Deployment, error)
 }
 
 var (
@@ -307,6 +309,51 @@ func (s *DBStore) SetPrimaryDomain(ctx context.Context, siteID, domainID string)
 	return tx.Commit()
 }
 
+func (s *DBStore) ListDeployments(ctx context.Context, siteID string, limit int, cursor string) ([]deploy.Deployment, error) {
+	where := []string{"site_id = ?"}
+	args := []any{siteID}
+	if cursor != "" {
+		where = append(where, "created_at < ?")
+		args = append(args, cursor)
+	}
+	args = append(args, limit)
+	q := `SELECT id, site_id, revision, source_kind, source_ref, image, status, triggered_by,
+		log_ref, started_at, finished_at, created_at FROM deployments WHERE ` +
+		joinWhere(where) + ` ORDER BY created_at DESC LIMIT ?`
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanDeployments(rows)
+}
+
+func scanDeployments(rows *sql.Rows) ([]deploy.Deployment, error) {
+	var out []deploy.Deployment
+	for rows.Next() {
+		var d deploy.Deployment
+		var startedAt, finishedAt sql.NullString
+		if err := rows.Scan(&d.ID, &d.SiteID, &d.Revision, &d.SourceKind, &d.SourceRef, &d.Image,
+			&d.Status, &d.TriggeredBy, &d.LogRef, &startedAt, &finishedAt, &d.CreatedAt); err != nil {
+			return nil, err
+		}
+		d.Status = deploy.DeploymentStatus(d.Status)
+		d.SourceKind = deploy.SourceKind(d.SourceKind)
+		if startedAt.Valid {
+			if t, perr := time.Parse(time.RFC3339, startedAt.String); perr == nil {
+				d.StartedAt = &t
+			}
+		}
+		if finishedAt.Valid {
+			if t, perr := time.Parse(time.RFC3339, finishedAt.String); perr == nil {
+				d.FinishedAt = &t
+			}
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
 // scanner is satisfied by *sql.Row and *sql.Rows.
 type scanner interface {
 	Scan(dest ...any) error
@@ -392,4 +439,15 @@ func isUnique(err error) bool {
 	return strings.Contains(s, "UNIQUE constraint failed") ||
 		strings.Contains(s, "duplicate key value") ||
 		strings.Contains(s, "UNIQUE constraint")
+}
+
+func joinWhere(parts []string) string {
+	result := ""
+	for i, p := range parts {
+		if i > 0 {
+			result += " AND "
+		}
+		result += p
+	}
+	return result
 }

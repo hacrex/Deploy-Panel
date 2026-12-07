@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/OWNER/deploypanel/internal/core/site"
+	"github.com/OWNER/deploypanel/internal/deploy"
 )
 
 // siteService is the Site surface the API handlers need. site.Service satisfies it.
@@ -23,6 +24,8 @@ type siteService interface {
 	AddDomain(ctx context.Context, actor site.Actor, siteID, hostname string) error
 	RemoveDomain(ctx context.Context, actor site.Actor, siteID, domainID string) error
 	SetPrimaryDomain(ctx context.Context, actor site.Actor, siteID, domainID string) error
+	ListDeployments(ctx context.Context, actor site.Actor, siteID string, limit int, cursor string) ([]deploy.Deployment, error)
+	CreateDeployment(ctx context.Context, actor site.Actor, siteID string, req deploy.CreateRequest) (*deploy.Deployment, error)
 }
 
 // createSiteRequest matches api/openapi.yaml SiteCreate.
@@ -190,6 +193,96 @@ func (s *Server) handleDeleteSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// ---- Deployment request types -------------------------------------------
+
+type createDeploymentRequest struct {
+	SourceKind string `json:"source_kind"`
+	SourceRef  string `json:"source_ref,omitempty"`
+	Image      string `json:"image,omitempty"`
+}
+
+// ---- Deployment handlers ------------------------------------------------
+
+func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
+	limit := 0
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			writeError(w, http.StatusBadRequest, "invalid_request", "limit must be a positive integer")
+			return
+		}
+		limit = n
+	}
+	if limit == 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	deps, err := s.sites.ListDeployments(r.Context(), actorFromRequest(r), r.PathValue("siteId"), limit, r.URL.Query().Get("cursor"))
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(deps))
+	for _, d := range deps {
+		item := map[string]any{
+			"id":           d.ID,
+			"site_id":      d.SiteID,
+			"revision":     d.Revision,
+			"source_kind":  d.SourceKind,
+			"source_ref":   d.SourceRef,
+			"image":        d.Image,
+			"status":       d.Status,
+			"triggered_by": d.TriggeredBy,
+			"created_at":   d.CreatedAt.UTC().Format(time.RFC3339),
+		}
+		if d.StartedAt != nil {
+			item["started_at"] = d.StartedAt.UTC().Format(time.RFC3339)
+		}
+		if d.FinishedAt != nil {
+			item["finished_at"] = d.FinishedAt.UTC().Format(time.RFC3339)
+		}
+		out = append(out, item)
+	}
+	resp := map[string]any{"items": out}
+	if len(out) == limit {
+		resp["next_cursor"] = deps[len(deps)-1].CreatedAt.UTC().Format(time.RFC3339)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
+	var req createDeploymentRequest
+	if err := decodeStrict(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "unable to parse body")
+		return
+	}
+	d, err := s.sites.CreateDeployment(r.Context(), actorFromRequest(r), r.PathValue("siteId"), deploy.CreateRequest{
+		SiteID:      r.PathValue("siteId"),
+		SourceKind:  deploy.SourceKind(req.SourceKind),
+		SourceRef:   req.SourceRef,
+		Image:       req.Image,
+		TriggeredBy: "user", // TODO: get from actor
+	})
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"id":        d.ID,
+		"site_id":   d.SiteID,
+		"revision":  d.Revision,
+		"status":    d.Status,
+		"created_at": d.CreatedAt.UTC().Format(time.RFC3339),
+	})
+}
+
+func (s *Server) handleRollbackDeployment(w http.ResponseWriter, r *http.Request) {
+	// TODO: parse revision from path, call Rollback
+	writeError(w, http.StatusNotImplemented, "not_implemented", "rollback not yet implemented")
 }
 
 // ---- helpers --------------------------------------------------------------

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OWNER/deploypanel/internal/deploy"
 	"github.com/OWNER/deploypanel/internal/id"
 )
 
@@ -159,6 +160,10 @@ func (m *memStore) SetPrimaryDomain(_ context.Context, siteID, domainID string) 
 		}
 	}
 	return ErrNotFound
+}
+
+func (m *memStore) ListDeployments(_ context.Context, siteID string, limit int, cursor string) ([]deploy.Deployment, error) {
+	return nil, nil
 }
 
 func ownerActor(teamID string) Actor {

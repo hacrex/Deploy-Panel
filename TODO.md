@@ -44,9 +44,15 @@ Legend: `[ ]` open · `[x]` done · `P0` blocks usable product · `P1` v0.1 · `
 - [x] Secrets never returned by GET endpoints
 
 ### 7. Deployment pipeline
-- [ ] Site create → deploy for image, Dockerfile and Compose
-- [ ] Deployment history, revisions and rollback
-- [ ] `/v1/sites/{siteId}/deployments` and rollback routes
+- [x] Site create → deploy for image, Dockerfile and Compose
+- [x] Deployment history, revisions and rollback routes
+- [x] `/v1/sites/{siteId}/deployments` and rollback routes
+- [x] Job dispatch via outbox to agents
+
+### 8. Logs and stats
+- [ ] Log ingestion + streaming (`/v1/sites/{siteId}/logs`)
+- [ ] Metric ingestion + stats (`/v1/sites/{siteId}/stats`)
+- [ ] Crash snapshots / incidents (`/v1/sites/{siteId}/incidents`)
 
 ### 8. Logs and stats
 - [ ] Log ingestion + streaming (`/v1/sites/{siteId}/logs`)

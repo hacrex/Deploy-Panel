@@ -12,6 +12,7 @@ import (
 	"github.com/OWNER/deploypanel/internal/config"
 	"github.com/OWNER/deploypanel/internal/core/iam"
 	"github.com/OWNER/deploypanel/internal/core/site"
+	"github.com/OWNER/deploypanel/internal/deploy"
 )
 
 // mockAuthService implements authService with controllable behavior.
@@ -395,6 +396,8 @@ type fakeSiteService struct {
 	addDomainFn     func(context.Context, site.Actor, string, string) error
 	removeDomainFn  func(context.Context, site.Actor, string, string) error
 	setPrimaryFn    func(context.Context, site.Actor, string, string) error
+	listDeploymentsFn func(context.Context, site.Actor, string, int, string) ([]deploy.Deployment, error)
+	createDeploymentFn func(context.Context, site.Actor, string, deploy.CreateRequest) (*deploy.Deployment, error)
 }
 
 func (f *fakeSiteService) Create(ctx context.Context, a site.Actor, in site.CreateInput) (*site.Site, error) {
@@ -450,6 +453,18 @@ func (f *fakeSiteService) SetPrimaryDomain(ctx context.Context, a site.Actor, si
 		return errors.New("SetPrimaryDomain not expected")
 	}
 	return f.setPrimaryFn(ctx, a, siteID, domainID)
+}
+func (f *fakeSiteService) ListDeployments(ctx context.Context, a site.Actor, siteID string, limit int, cursor string) ([]deploy.Deployment, error) {
+	if f.listDeploymentsFn == nil {
+		return nil, nil
+	}
+	return f.listDeploymentsFn(ctx, a, siteID, limit, cursor)
+}
+func (f *fakeSiteService) CreateDeployment(ctx context.Context, a site.Actor, siteID string, req deploy.CreateRequest) (*deploy.Deployment, error) {
+	if f.createDeploymentFn == nil {
+		return nil, errors.New("CreateDeployment not expected")
+	}
+	return f.createDeploymentFn(ctx, a, siteID, req)
 }
 
 var _ siteService = (*fakeSiteService)(nil)

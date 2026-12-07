@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/OWNER/deploypanel/internal/deploy"
 	"github.com/OWNER/deploypanel/internal/secrets"
 )
 
@@ -49,14 +50,20 @@ var (
 type Service struct {
 	store    Store
 	secrets  *secrets.Service // nil means secret writes are rejected
+	deploy   *deploy.Service  // nil means deployments are rejected
 }
 
 func NewService(store Store) *Service { return &Service{store: store} }
 
-// WithSecrets enables encrypted secret storage. Secrets are encrypted at rest
-// using the master key from DP_SECRET_KEY_FILE and never returned by GET.
+// WithSecrets enables encrypted secret storage.
 func (s *Service) WithSecrets(svc *secrets.Service) *Service {
 	s.secrets = svc
+	return s
+}
+
+// WithDeploy enables deployment pipeline integration.
+func (s *Service) WithDeploy(svc *deploy.Service) *Service {
+	s.deploy = svc
 	return s
 }
 
@@ -297,6 +304,32 @@ func (s *Service) SetPrimaryDomain(ctx context.Context, actor Actor, siteID, dom
 		return ErrForbidden
 	}
 	return s.store.SetPrimaryDomain(ctx, si.ID, domainID)
+}
+
+// ListDeployments returns deployments for a Site. The caller must have read access.
+func (s *Service) ListDeployments(ctx context.Context, actor Actor, siteID string, limit int, cursor string) ([]deploy.Deployment, error) {
+	_, err := s.Get(ctx, actor, siteID)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.ListDeployments(ctx, siteID, limit, cursor)
+}
+
+// CreateDeployment creates a new deployment for a Site. The caller must have write access.
+func (s *Service) CreateDeployment(ctx context.Context, actor Actor, siteID string, req deploy.CreateRequest) (*deploy.Deployment, error) {
+	si, err := s.Get(ctx, actor, siteID)
+	if err != nil {
+		return nil, err
+	}
+	if !CanWrite(actor.Role(si.TeamID)) {
+		return nil, ErrForbidden
+	}
+	if s.deploy == nil {
+		return nil, fmt.Errorf("%w: deployment pipeline not configured", ErrInvalidInput)
+	}
+	req.SiteID = siteID
+	req.TriggeredBy = actor.UserID
+	return s.deploy.Create(ctx, req)
 }
 
 func validateCreate(in CreateInput) error {

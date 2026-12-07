@@ -23,9 +23,12 @@ import (
 	"github.com/OWNER/deploypanel/internal/core/iam"
 	"github.com/OWNER/deploypanel/internal/core/site"
 	"github.com/OWNER/deploypanel/internal/logging"
+	"github.com/OWNER/deploypanel/internal/agent"
+	"github.com/OWNER/deploypanel/internal/deploy"
 	"github.com/OWNER/deploypanel/internal/module"
 	"github.com/OWNER/deploypanel/internal/secrets"
 	"github.com/OWNER/deploypanel/internal/store"
+	"github.com/OWNER/deploypanel/internal/outbox"
 )
 
 var version = "0.0.0-dev"
@@ -114,6 +117,12 @@ func main() {
 		siteSvc.WithSecrets(secSvc)
 		logger.Info("secret encryption enabled")
 	}
+
+	// Deployment pipeline: outbox-backed job dispatcher sends site.apply jobs
+	// to agents via the Connect stream.
+	dispatcher := outbox.NewDispatcher(outbox.NewDBStore(db), agent.NewSigner())
+	deploySvc := deploy.NewService(deploy.NewDBStore(db), dispatcher)
+	siteSvc.WithDeploy(deploySvc)
 	apiSrv := api.New(svc, &cfg,
 		api.WithVersion(version),
 		api.WithDBPing(db.PingContext),
