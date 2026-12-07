@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +74,45 @@ func TestModulesAndTTLs(t *testing.T) {
 	}
 }
 
+func TestBootstrapRequiresBothValues(t *testing.T) {
+	if _, err := FromEnv(env(map[string]string{"DP_BOOTSTRAP_EMAIL": "a@example.com"})); err == nil {
+		t.Error("email without password must be rejected")
+	}
+	if _, err := FromEnv(env(map[string]string{"DP_BOOTSTRAP_PASSWORD": "longpassword"})); err == nil {
+		t.Error("password without email must be rejected")
+	}
+	if _, err := FromEnv(env(map[string]string{
+		"DP_BOOTSTRAP_EMAIL":    "a@example.com",
+		"DP_BOOTSTRAP_PASSWORD": "short",
+	})); err == nil {
+		t.Error("a short bootstrap password must be rejected")
+	}
+	c, err := FromEnv(env(map[string]string{
+		"DP_BOOTSTRAP_EMAIL":    "a@example.com",
+		"DP_BOOTSTRAP_PASSWORD": "longpassword",
+		"DP_BOOTSTRAP_TEAM":     "Acme",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.BootstrapEmail != "a@example.com" || c.BootstrapPassword != "longpassword" || c.BootstrapTeam != "Acme" {
+		t.Errorf("bootstrap config = %+v", c)
+	}
+}
+
+func TestTrustedProxies(t *testing.T) {
+	c, err := FromEnv(env(map[string]string{"DP_TRUSTED_PROXIES": "127.0.0.1, 10.0.0.0/8 ,::1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.TrustedProxies) != 3 {
+		t.Errorf("trusted proxies = %v", c.TrustedProxies)
+	}
+	if _, err := FromEnv(env(map[string]string{"DP_TRUSTED_PROXIES": "not-an-ip"})); err == nil {
+		t.Error("an invalid trusted proxy must be rejected")
+	}
+}
+
 func TestCheckSecretKey(t *testing.T) {
 	dir := t.TempDir()
 	key := filepath.Join(dir, "secret.key")
@@ -84,11 +124,15 @@ func TestCheckSecretKey(t *testing.T) {
 	if err := c.CheckSecretKey(); err == nil {
 		t.Error("mode 0644 must be rejected")
 	}
-	if err := os.Chmod(key, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.CheckSecretKey(); err != nil {
-		t.Errorf("mode 0600 should pass: %v", err)
+	if runtime.GOOS != "windows" {
+		// Windows ignores POSIX permission bits, so chmod cannot make the file
+		// private there. CI runs this on Linux.
+		if err := os.Chmod(key, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.CheckSecretKey(); err != nil {
+			t.Errorf("mode 0600 should pass: %v", err)
+		}
 	}
 	short := filepath.Join(dir, "short.key")
 	if err := os.WriteFile(short, []byte("abc"), 0o600); err != nil {

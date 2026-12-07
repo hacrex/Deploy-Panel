@@ -35,10 +35,17 @@ type Registry struct {
 func NewRegistry() *Registry { return &Registry{mods: map[string]Module{}} }
 
 func (r *Registry) Register(m Module) error {
-	if _, dup := r.mods[m.Name()]; dup {
-		return fmt.Errorf("module %q already registered", m.Name())
+	if m == nil {
+		return fmt.Errorf("cannot register a nil module")
 	}
-	r.mods[m.Name()] = m
+	name := m.Name()
+	if name == "" {
+		return fmt.Errorf("cannot register a module with an empty name")
+	}
+	if _, dup := r.mods[name]; dup {
+		return fmt.Errorf("module %q already registered", name)
+	}
+	r.mods[name] = m
 	return nil
 }
 

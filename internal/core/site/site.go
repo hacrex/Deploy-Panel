@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 )
 
@@ -196,6 +197,11 @@ func ParseSpec(t Type, raw json.RawMessage) (any, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(out); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidSpec, err)
+	}
+	// Reject trailing data after the first JSON value instead of silently
+	// ignoring it.
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%w: unexpected data after the spec", ErrInvalidSpec)
 	}
 	if err := validate(out); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidSpec, err)

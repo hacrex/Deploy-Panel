@@ -86,6 +86,27 @@ func key(email, ip string) string {
 	return strings.ToLower(strings.TrimSpace(email)) + "\x00" + ip
 }
 
+// Check reports whether the pair is currently locked out and, if so, how long
+// the caller should wait before trying again. It never records an attempt, so
+// callers must check it before doing expensive work such as a password hash.
+func (l *Limiter) Check(email, ip string) (locked bool, retryAfter time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	a, ok := l.rec[key(email, ip)]
+	if !ok {
+		return false, 0
+	}
+	now := time.Now()
+	if now.After(a.windowEnd) {
+		delete(l.rec, key(email, ip))
+		return false, 0
+	}
+	if a.count >= l.max {
+		return true, a.windowEnd.Sub(now)
+	}
+	return false, 0
+}
+
 // Record registers a failed attempt and reports whether the pair is now locked out.
 // It returns the remaining time in the current lockout window (0 if not locked).
 func (l *Limiter) Record(email, ip string) (locked bool, retryAfter time.Duration) {
@@ -93,6 +114,7 @@ func (l *Limiter) Record(email, ip string) (locked bool, retryAfter time.Duratio
 	defer l.mu.Unlock()
 	k := key(email, ip)
 	now := time.Now()
+	l.pruneLocked(now)
 	a, ok := l.rec[k]
 	if !ok || now.After(a.windowEnd) {
 		a = attempt{count: 1, windowEnd: now.Add(l.window)}
@@ -101,9 +123,25 @@ func (l *Limiter) Record(email, ip string) (locked bool, retryAfter time.Duratio
 	}
 	l.rec[k] = a
 	if a.count >= l.max {
-		return true, time.Until(a.windowEnd)
+		return true, a.windowEnd.Sub(now)
 	}
 	return false, 0
+}
+
+// pruneEvery bounds memory when many distinct (email, ip) pairs fail. It runs
+// under the mutex and only scans when the map has grown past the threshold.
+const pruneEvery = 4096
+
+// pruneLocked drops records whose lockout window has ended. Callers must hold l.mu.
+func (l *Limiter) pruneLocked(now time.Time) {
+	if len(l.rec) < pruneEvery {
+		return
+	}
+	for k, a := range l.rec {
+		if now.After(a.windowEnd) {
+			delete(l.rec, k)
+		}
+	}
 }
 
 // Clear removes the failure record for a pair, called on successful login.

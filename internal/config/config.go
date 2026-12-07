@@ -35,6 +35,16 @@ type Config struct {
 	// Login rate limiting: max failed attempts per LoginLockoutFor window per (email, ip).
 	LoginMaxAttempts int
 	LoginLockoutFor  time.Duration
+
+	// TrustedProxies lists IPs or CIDRs whose X-Forwarded-For header is trusted.
+	// Empty means only the direct connection address is used.
+	TrustedProxies []string
+
+	// Bootstrap creates the first owner on startup when the users table is
+	// empty. Both fields must be set together.
+	BootstrapEmail    string
+	BootstrapPassword string
+	BootstrapTeam     string
 }
 
 func Default() Config {
@@ -53,6 +63,8 @@ func Default() Config {
 
 		LoginMaxAttempts: 5,
 		LoginLockoutFor:  15 * time.Minute,
+
+		BootstrapTeam: "Default",
 	}
 }
 
@@ -76,6 +88,17 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	str("DP_SECRET_KEY_FILE", &c.SecretKeyFile)
 	str("DP_LOG_LEVEL", &c.LogLevel)
 	str("DP_SESSION_COOKIE_NAME", &c.SessionCookieName)
+	str("DP_BOOTSTRAP_EMAIL", &c.BootstrapEmail)
+	str("DP_BOOTSTRAP_PASSWORD", &c.BootstrapPassword)
+	str("DP_BOOTSTRAP_TEAM", &c.BootstrapTeam)
+	if v := getenv("DP_TRUSTED_PROXIES"); v != "" {
+		c.TrustedProxies = nil
+		for _, p := range strings.Split(v, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				c.TrustedProxies = append(c.TrustedProxies, p)
+			}
+		}
+	}
 	if v := getenv("DP_SESSION_LIFETIME"); v != "" {
 		d, err := ParseDuration(v)
 		if err != nil {
@@ -193,6 +216,20 @@ func (c Config) Validate() error {
 	}
 	if c.LoginLockoutFor <= 0 {
 		errs = append(errs, errors.New("DP_LOGIN_LOCKOUT_FOR must be positive"))
+	}
+	if (c.BootstrapEmail == "") != (c.BootstrapPassword == "") {
+		errs = append(errs, errors.New("DP_BOOTSTRAP_EMAIL and DP_BOOTSTRAP_PASSWORD must be set together"))
+	}
+	if c.BootstrapPassword != "" && len(c.BootstrapPassword) < 8 {
+		errs = append(errs, errors.New("DP_BOOTSTRAP_PASSWORD must be at least 8 characters"))
+	}
+	for _, p := range c.TrustedProxies {
+		if net.ParseIP(p) != nil {
+			continue
+		}
+		if _, _, err := net.ParseCIDR(p); err != nil {
+			errs = append(errs, fmt.Errorf("DP_TRUSTED_PROXIES: %q is not an IP or CIDR", p))
+		}
 	}
 	return errors.Join(errs...)
 }

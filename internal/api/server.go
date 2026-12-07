@@ -5,10 +5,9 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -17,6 +16,9 @@ import (
 	"github.com/OWNER/deploypanel/internal/config"
 	"github.com/OWNER/deploypanel/internal/core/iam"
 )
+
+// maxBodyBytes caps request bodies so a single client cannot exhaust memory.
+const maxBodyBytes = 1 << 20 // 1 MiB
 
 // authService is the IAM surface the API handlers need. iam.Service satisfies it.
 type authService interface {
@@ -32,21 +34,61 @@ type authService interface {
 // Server wires auth routes with middleware. It returns an http.Handler that
 // cmd/dpd mounts on its mux.
 type Server struct {
-	mux *http.ServeMux
-	svc authService
-	cfg *config.Config
+	mux     *http.ServeMux
+	svc     authService
+	cfg     *config.Config
+	version string
+	// ping checks the database for /healthz; nil skips the check.
+	ping func(context.Context) error
+	// sites is nil until the Site service is wired, which keeps the routes off.
+	sites  siteService
+	logger *slog.Logger
+}
+
+// Option customizes the API server.
+type Option func(*Server)
+
+// WithVersion reports the binary version from /healthz.
+func WithVersion(v string) Option {
+	return func(s *Server) {
+		if v != "" {
+			s.version = v
+		}
+	}
+}
+
+// WithDBPing makes /healthz report 503 when the database is unreachable.
+func WithDBPing(fn func(context.Context) error) Option {
+	return func(s *Server) { s.ping = fn }
+}
+
+// WithSites enables the /v1/sites routes on a Site service.
+func WithSites(svc siteService) Option {
+	return func(s *Server) { s.sites = svc }
+}
+
+// WithLogger sets the structured logger used for server-side errors.
+func WithLogger(l *slog.Logger) Option {
+	return func(s *Server) {
+		if l != nil {
+			s.logger = l
+		}
+	}
 }
 
 // New builds the API server. It does not bind a listener; cmd/dpd does that.
-func New(svc authService, cfg *config.Config) *Server {
-	s := &Server{svc: svc, cfg: cfg, mux: http.NewServeMux()}
+func New(svc authService, cfg *config.Config, opts ...Option) *Server {
+	s := &Server{svc: svc, cfg: cfg, mux: http.NewServeMux(), version: "0.0.0-dev", logger: slog.Default()}
+	for _, opt := range opts {
+		opt(s)
+	}
 	s.routes()
 	return s
 }
 
-// Handler returns the http.Handler (with middleware applied).
+// Handler returns the http.Handler with the common middleware applied.
 func (s *Server) Handler() http.Handler {
-	return s.mux
+	return s.recoverPanic(securityHeaders(limitBody(s.mux)))
 }
 
 func (s *Server) routes() {
@@ -56,6 +98,14 @@ func (s *Server) routes() {
 	// Auth required
 	s.mux.HandleFunc("POST /v1/auth/logout", s.requireAuth(s.handleLogout))
 	s.mux.HandleFunc("GET /v1/me", s.requireAuth(s.handleMe))
+
+	if s.sites != nil {
+		s.mux.HandleFunc("GET /v1/sites", s.requireAuth(s.handleListSites))
+		s.mux.HandleFunc("POST /v1/sites", s.requireAuth(s.handleCreateSite))
+		s.mux.HandleFunc("GET /v1/sites/{siteId}", s.requireAuth(s.handleGetSite))
+		s.mux.HandleFunc("PATCH /v1/sites/{siteId}", s.requireAuth(s.handleUpdateSite))
+		s.mux.HandleFunc("DELETE /v1/sites/{siteId}", s.requireAuth(s.handleDeleteSite))
+	}
 }
 
 // ctxKey is a private type for context values.
@@ -94,9 +144,9 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 		case "session":
 			ses, err := s.svc.ValidateSession(r.Context(), tokenHash)
 			if err != nil {
-				clearSessionCookie(w, s.cfg.SessionCookieName)
+				clearSessionCookie(w, s.cfg)
 				if errors.Is(err, iam.ErrSessionExpired) || errors.Is(err, iam.ErrSessionRevoked) {
-					writeError(w, http.StatusUnauthorized, "session_invalid", err.Error())
+					writeError(w, http.StatusUnauthorized, "session_invalid", "session is no longer valid")
 				} else {
 					writeError(w, http.StatusUnauthorized, "authentication_required", "invalid session")
 				}
@@ -104,7 +154,8 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			}
 			u, ms, err := s.svc.Me(r.Context(), ses)
 			if err != nil {
-				writeError(w, http.StatusUnauthorized, "authentication_required", err.Error())
+				s.logger.Error("load user for session", "err", err)
+				writeError(w, http.StatusUnauthorized, "authentication_required", "invalid session")
 				return
 			}
 			r = r.WithContext(context.WithValue(context.WithValue(r.Context(), userCtxKey, u), sessionCtxKey, ses))
@@ -134,8 +185,47 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			r = r.WithContext(context.WithValue(context.WithValue(r.Context(), userCtxKey, u), tokenCtxKey, t))
 			r = r.WithContext(context.WithValue(r.Context(), membershipsCtxKey, ms))
 			next(w, r)
+		default:
+			// Unknown token kind must fail closed, never fall through.
+			writeError(w, http.StatusUnauthorized, "authentication_required", "log in or provide an API token")
 		}
 	}
+}
+
+// ---- common middleware ----------------------------------------------------
+
+// limitBody caps every request body at maxBodyBytes.
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// securityHeaders sets conservative defaults for every API response.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// recoverPanic turns a handler panic into a 500 without leaking internals.
+func (s *Server) recoverPanic(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				s.logger.Error("panic serving request", "method", r.Method, "path", r.URL.Path, "panic", v)
+				writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
 }
 
 // extractToken returns the token hash to validate and its kind ("session" or "bearer").
@@ -143,19 +233,12 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 func (s *Server) extractToken(r *http.Request) (string, string) {
 	cookie, err := r.Cookie(s.cfg.SessionCookieName)
 	if err == nil && cookie.Value != "" {
-		return hashToken(cookie.Value), "session"
+		return iam.HashToken(cookie.Value), "session"
 	}
 	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
-		return hashToken(strings.TrimPrefix(auth, "Bearer ")), "bearer"
+		return iam.HashToken(strings.TrimPrefix(auth, "Bearer ")), "bearer"
 	}
 	return "", ""
-}
-
-// hashToken reuses iam's SHA-256 so cookie and bearer tokens are compared against
-// the stored token_hash. (iam.hashToken is unexported; duplicate here.)
-func hashToken(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
 }
 
 // membershipsCtxKey carries the caller's memberships on the request context.
@@ -217,25 +300,75 @@ func setSessionCookie(w http.ResponseWriter, cfg *config.Config, token string, e
 	http.SetCookie(w, &cookie)
 }
 
-// clearSessionCookie removes the dp_session cookie.
-func clearSessionCookie(w http.ResponseWriter, name string) {
+// clearSessionCookie removes the dp_session cookie. It mirrors the Secure and
+// SameSite settings used when the cookie was set, or browsers may ignore it.
+func clearSessionCookie(w http.ResponseWriter, cfg *config.Config) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     name,
+		Name:     cfg.SessionCookieName,
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   false,
+		Secure:   !cfg.SessionInsecure,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 		Expires:  time.Unix(0, 0),
 	})
 }
 
-// clientIP returns the request's IP without port.
-func clientIP(r *http.Request) string {
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+// clientIP returns the request's IP without port. Forwarding headers are only
+// trusted when the direct peer is a configured trusted proxy, so a client
+// cannot spoof its address to evade per-IP login limits.
+func (s *Server) clientIP(r *http.Request) string {
+	remote := hostOnly(r.RemoteAddr)
+	if !s.isTrustedProxy(remote) {
+		return remote
 	}
-	return ip
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		parts := strings.Split(xff, ",")
+		for i := len(parts) - 1; i >= 0; i-- {
+			ip := strings.TrimSpace(parts[i])
+			if ip == "" {
+				continue
+			}
+			if !s.isTrustedProxy(hostOnly(ip)) {
+				return hostOnly(ip)
+			}
+		}
+	}
+	if xr := strings.TrimSpace(r.Header.Get("X-Real-IP")); xr != "" {
+		return hostOnly(xr)
+	}
+	return remote
+}
+
+func hostOnly(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	return host
+}
+
+// isTrustedProxy reports whether ip matches one of DP_TRUSTED_PROXIES.
+func (s *Server) isTrustedProxy(ip string) bool {
+	parsed := net.ParseIP(ip)
+	if parsed == nil {
+		return false
+	}
+	for _, entry := range s.cfg.TrustedProxies {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if _, cidr, err := net.ParseCIDR(entry); err == nil {
+			if cidr.Contains(parsed) {
+				return true
+			}
+			continue
+		}
+		if t := net.ParseIP(entry); t != nil && t.Equal(parsed) {
+			return true
+		}
+	}
+	return false
 }

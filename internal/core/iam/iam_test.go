@@ -12,12 +12,12 @@ import (
 // (not pointers), and accessors return fresh copies so callers cannot mutate
 // stored state through the returned pointer.
 type mockStore struct {
-	mu           sync.Mutex
-	users        map[string]User       // id -> user
-	byEmail      map[string]User       // email -> user
-	sessions     map[string]*Session   // tokenHash -> session
-	tokens       map[string]*APIToken  // tokenHash -> token
-	memberships  map[string][]Membership
+	mu          sync.Mutex
+	users       map[string]User      // id -> user
+	byEmail     map[string]User      // email -> user
+	sessions    map[string]*Session  // tokenHash -> session
+	tokens      map[string]*APIToken // tokenHash -> token
+	memberships map[string][]Membership
 }
 
 func newMockStore() *mockStore {
@@ -68,6 +68,34 @@ func (m *mockStore) GetUserByEmail(ctx context.Context, email string) (*User, er
 	}
 	copy := u
 	return &copy, nil
+}
+
+func (m *mockStore) CountUsers(ctx context.Context) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return int64(len(m.users)), nil
+}
+
+func (m *mockStore) CreateUserWithTeam(ctx context.Context, u *User, t *Team, role string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.byEmail[u.Email]; exists {
+		return errors.New("duplicate email")
+	}
+	if u.ID == "" {
+		u.ID = newULID()
+	}
+	if t.ID == "" {
+		t.ID = newULID()
+	}
+	if u.CreatedAt.IsZero() {
+		u.CreatedAt = time.Now().UTC()
+	}
+	stored := *u
+	m.users[stored.ID] = stored
+	m.byEmail[stored.Email] = stored
+	m.memberships[u.ID] = append(m.memberships[u.ID], Membership{TeamID: t.ID, Role: role})
+	return nil
 }
 
 func (m *mockStore) UpdatePasswordHash(ctx context.Context, id, hash string) error {
@@ -299,7 +327,7 @@ func TestSessionValidateRevokeExpire(t *testing.T) {
 	}
 
 	// Valid session.
-	got, err := svc.ValidateSession(context.Background(), hashToken(token))
+	got, err := svc.ValidateSession(context.Background(), HashToken(token))
 	if err != nil {
 		t.Fatalf("validate: %v", err)
 	}
@@ -308,24 +336,24 @@ func TestSessionValidateRevokeExpire(t *testing.T) {
 	}
 
 	// Revoke.
-	if err := svc.Logout(context.Background(), hashToken(token)); err != nil {
+	if err := svc.Logout(context.Background(), HashToken(token)); err != nil {
 		t.Fatalf("logout: %v", err)
 	}
-	if _, err := svc.ValidateSession(context.Background(), hashToken(token)); !errors.Is(err, ErrSessionRevoked) {
+	if _, err := svc.ValidateSession(context.Background(), HashToken(token)); !errors.Is(err, ErrSessionRevoked) {
 		t.Errorf("revoked: want ErrSessionRevoked, got %v", err)
 	}
 
 	// Unknown token.
-	if _, err := svc.ValidateSession(context.Background(), hashToken("does-not-exist")); !errors.Is(err, ErrInvalidCredentials) {
+	if _, err := svc.ValidateSession(context.Background(), HashToken("does-not-exist")); !errors.Is(err, ErrInvalidCredentials) {
 		t.Errorf("unknown: want ErrInvalidCredentials, got %v", err)
 	}
 
 	// Expired session: create one with a past expiry.
-	expired := &Session{UserID: u.ID, TokenHash: hashToken("expired-token"), ExpiresAt: time.Now().UTC().Add(-time.Hour)}
+	expired := &Session{UserID: u.ID, TokenHash: HashToken("expired-token"), ExpiresAt: time.Now().UTC().Add(-time.Hour)}
 	if err := store.CreateSession(context.Background(), expired); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.ValidateSession(context.Background(), hashToken("expired-token")); !errors.Is(err, ErrSessionExpired) {
+	if _, err := svc.ValidateSession(context.Background(), HashToken("expired-token")); !errors.Is(err, ErrSessionExpired) {
 		t.Errorf("expired: want ErrSessionExpired, got %v", err)
 	}
 }
@@ -379,7 +407,7 @@ func TestAPIToken(t *testing.T) {
 		t.Error("stored hash must differ from plain token")
 	}
 
-	got, err := svc.ValidateAPIToken(context.Background(), hashToken(plain))
+	got, err := svc.ValidateAPIToken(context.Background(), HashToken(plain))
 	if err != nil {
 		t.Fatalf("validate: %v", err)
 	}
@@ -396,7 +424,7 @@ func TestAPIToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.ValidateAPIToken(context.Background(), hashToken(plain2)); !errors.Is(err, ErrAPITokenExpired) {
+	if _, err := svc.ValidateAPIToken(context.Background(), HashToken(plain2)); !errors.Is(err, ErrAPITokenExpired) {
 		t.Errorf("expired token: want ErrAPITokenExpired, got %v", err)
 	}
 	_ = tk2
@@ -413,9 +441,62 @@ func TestRateLimitLockout(t *testing.T) {
 			t.Fatalf("failure %d: %v", i, err)
 		}
 	}
-	// Third failure still returns invalid credentials (limiter records, doesn't block).
+	// The next attempt is rejected before hashing and carries a retry hint.
 	_, _, err := svc.Login(context.Background(), email, "wrong", "127.0.0.1", "test")
-	if !errors.Is(err, ErrInvalidCredentials) {
-		t.Errorf("locked: want ErrInvalidCredentials, got %v", err)
+	if !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("locked: want ErrRateLimited, got %v", err)
+	}
+	var rl *RateLimitedError
+	if !errors.As(err, &rl) || rl.RetryAfter <= 0 {
+		t.Errorf("want a positive RetryAfter, got %+v", rl)
+	}
+}
+
+func TestRateLimitDoesNotBlockOtherPairs(t *testing.T) {
+	store := newMockStore()
+	svc := New(store, 2, time.Minute)
+
+	for i := 0; i < 2; i++ {
+		_, _, _ = svc.Login(context.Background(), "a@example.com", "wrong", "127.0.0.1", "test")
+	}
+	if _, _, err := svc.Login(context.Background(), "a@example.com", "wrong", "10.0.0.9", "test"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Errorf("a different IP must not be locked: %v", err)
+	}
+}
+
+func TestBootstrap(t *testing.T) {
+	store := newMockStore()
+	svc := New(store, 5, 15*time.Minute)
+
+	u, team, err := svc.Bootstrap(context.Background(), "Acme", "Owner@Example.com", "longpassword")
+	if err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	if u.Email != "owner@example.com" || u.PasswordHash != "" {
+		t.Errorf("user = %+v", u)
+	}
+	if team.ID == "" || team.Name != "Acme" {
+		t.Errorf("team = %+v", team)
+	}
+
+	// The bootstrap owner can log in with the owner membership.
+	ses, _, err := svc.Login(context.Background(), "owner@example.com", "longpassword", "127.0.0.1", "test")
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	_, ms, err := svc.Me(context.Background(), ses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ms) != 1 || ms[0].Role != "owner" || ms[0].TeamID != team.ID {
+		t.Errorf("memberships = %+v", ms)
+	}
+
+	// A second bootstrap must not create another owner.
+	if _, _, err := svc.Bootstrap(context.Background(), "Other", "x@example.com", "longpassword"); !errors.Is(err, ErrAlreadyInitialized) {
+		t.Errorf("second bootstrap: want ErrAlreadyInitialized, got %v", err)
+	}
+	if _, _, err := svc.Bootstrap(context.Background(), "T", "y@example.com", "short"); !errors.Is(err, ErrWeakPassword) {
+		t.Errorf("short password: want ErrWeakPassword, got %v", err)
 	}
 }

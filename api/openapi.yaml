@@ -4,7 +4,11 @@ info:
   version: 0.0.0-draft
   description: |
     Draft API for the DeployPanel control plane (`dpd`). The UI, `dpctl`, webhooks and the
-    planned Terraform provider all use this API. Only `GET /healthz` is implemented today.
+    planned Terraform provider all use this API.
+
+    Implemented today: `GET /healthz`, `POST /v1/auth/login`, `POST /v1/auth/logout`,
+    `GET /v1/me`, and the `/v1/sites` CRUD routes. Deployments, logs, incidents and nodes
+    are still contracts only and return 404.
 
     Conventions:
     - IDs are ULIDs (26 characters, sortable by creation time).

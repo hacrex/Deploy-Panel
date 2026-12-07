@@ -60,15 +60,14 @@ CREATE TABLE notification_channels (
     UNIQUE (team_id, name)
 );
 
--- Which channels an alert rule notifies. Replaces the JSON list that 0001 kept on alert_rules,
--- so channel ids have real foreign keys and deleting a channel cleans up its links.
+-- Which channels an alert rule notifies. Channel ids live here rather than in a JSON
+-- column so they have real foreign keys and deleting a channel cleans up its links.
 CREATE TABLE alert_rule_channels (
     rule_id    TEXT NOT NULL REFERENCES alert_rules(id) ON DELETE CASCADE,
     channel_id TEXT NOT NULL REFERENCES notification_channels(id) ON DELETE CASCADE,
     PRIMARY KEY (rule_id, channel_id)
 );
 CREATE INDEX alert_rule_channels_channel ON alert_rule_channels(channel_id);
-ALTER TABLE alert_rules DROP COLUMN channels;
 
 -- ---------------------------------------------------------------- Webhooks
 -- inbound: Git providers calling us to trigger a deploy. outbound: we call a URL on events.

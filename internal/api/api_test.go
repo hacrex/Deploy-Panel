@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/OWNER/deploypanel/internal/config"
 	"github.com/OWNER/deploypanel/internal/core/iam"
+	"github.com/OWNER/deploypanel/internal/core/site"
 )
 
 // mockAuthService implements authService with controllable behavior.
@@ -115,9 +117,9 @@ func newServer(t *testing.T, svc authService) *Server {
 
 func TestLoginSuccess(t *testing.T) {
 	m := &mockAuthService{
-		loginSess: &iam.Session{ID: "s1", UserID: "u1", ExpiresAt: time.Now().UTC().Add(time.Hour)},
-		loginToken: "abc123",
-		meUser: &iam.User{ID: "u1", Email: "alice@example.com"},
+		loginSess:     &iam.Session{ID: "s1", UserID: "u1", ExpiresAt: time.Now().UTC().Add(time.Hour)},
+		loginToken:    "abc123",
+		meUser:        &iam.User{ID: "u1", Email: "alice@example.com"},
 		meMemberships: []iam.Membership{{TeamID: "t1", Role: "admin"}},
 	}
 	s := newServer(t, m)
@@ -208,8 +210,8 @@ func TestLogoutNoSession(t *testing.T) {
 
 func TestMeWithSession(t *testing.T) {
 	m := &mockAuthService{
-		validateSess: &iam.Session{UserID: "u1"},
-		meUser: &iam.User{ID: "u1", Email: "bob@example.com"},
+		validateSess:  &iam.Session{UserID: "u1"},
+		meUser:        &iam.User{ID: "u1", Email: "bob@example.com"},
 		meMemberships: []iam.Membership{{TeamID: "t1", Role: "developer"}},
 	}
 	s := newServer(t, m)
@@ -237,7 +239,7 @@ func TestMeNoAuth(t *testing.T) {
 func TestMeWithBearerToken(t *testing.T) {
 	m := &mockAuthService{
 		validateToken: &iam.APIToken{ID: "tk1", UserID: "u1"},
-		meUser: &iam.User{ID: "u1", Email: "carol@example.com"},
+		meUser:        &iam.User{ID: "u1", Email: "carol@example.com"},
 		meMemberships: []iam.Membership{{TeamID: "t1", Role: "billing"}},
 	}
 	s := newServer(t, m)
@@ -271,6 +273,271 @@ func TestHealthz(t *testing.T) {
 	body := bodyString(t, resp)
 	if !strings.Contains(body, `"status":"ok"`) {
 		t.Errorf("unexpected body: %s", body)
+	}
+}
+
+func TestHealthzDegradedWhenDatabaseFails(t *testing.T) {
+	s := newServer(t, nil)
+	s.ping = func(context.Context) error { return io.ErrUnexpectedEOF }
+	resp := serve(s, "GET", "/healthz", "", nil, "")
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("healthz: status %d body %s", resp.StatusCode, bodyString(t, resp))
+	}
+	if body := bodyString(t, resp); !strings.Contains(body, `"status":"degraded"`) {
+		t.Errorf("unexpected body: %s", body)
+	}
+}
+
+func TestHealthzVersionOption(t *testing.T) {
+	s := New(&mockAuthService{}, &config.Config{SessionCookieName: "dp_session"}, WithVersion("1.2.3"))
+	resp := serve(s, "GET", "/healthz", "", nil, "")
+	if body := bodyString(t, resp); !strings.Contains(body, `"version":"1.2.3"`) {
+		t.Errorf("unexpected body: %s", body)
+	}
+}
+
+func TestLoginRateLimited(t *testing.T) {
+	m := &mockAuthService{loginErr: &iam.RateLimitedError{RetryAfter: 90 * time.Second}}
+	s := newServer(t, m)
+
+	resp := serve(s, "POST", "/v1/auth/login", `{"email":"a@example.com","password":"x"}`, nil, "")
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("status %d body %s", resp.StatusCode, bodyString(t, resp))
+	}
+	if got := resp.Header.Get("Retry-After"); got != "90" {
+		t.Errorf("Retry-After = %q, want 90", got)
+	}
+	if body := bodyString(t, resp); !strings.Contains(body, `"code":"rate_limited"`) {
+		t.Errorf("unexpected body: %s", body)
+	}
+}
+
+func TestLoginDisabledLooksLikeBadCredentials(t *testing.T) {
+	m := &mockAuthService{loginErr: iam.ErrUserDisabled}
+	s := newServer(t, m)
+
+	resp := serve(s, "POST", "/v1/auth/login", `{"email":"a@example.com","password":"x"}`, nil, "")
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status %d body %s", resp.StatusCode, bodyString(t, resp))
+	}
+	if body := bodyString(t, resp); !strings.Contains(body, `"code":"invalid_credentials"`) {
+		t.Errorf("unexpected body: %s", body)
+	}
+}
+
+func TestLoginRejectsTOTPUntilSupported(t *testing.T) {
+	m := &mockAuthService{}
+	s := newServer(t, m)
+
+	resp := serve(s, "POST", "/v1/auth/login", `{"email":"a@example.com","password":"x","totp":"123456"}`, nil, "")
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status %d body %s", resp.StatusCode, bodyString(t, resp))
+	}
+	if m.loginCalled {
+		t.Error("Login must not be called when TOTP is unsupported")
+	}
+}
+
+func TestInternalErrorsAreNotLeaked(t *testing.T) {
+	m := &mockAuthService{loginErr: errors.New("sql: table users is locked")}
+	s := newServer(t, m)
+
+	resp := serve(s, "POST", "/v1/auth/login", `{"email":"a@example.com","password":"x"}`, nil, "")
+	body := bodyString(t, resp)
+	if strings.Contains(body, "sql:") || strings.Contains(body, "locked") {
+		t.Errorf("internal error leaked: %s", body)
+	}
+}
+
+func TestSecurityHeadersOnHandler(t *testing.T) {
+	s := newServer(t, nil)
+	r, _ := http.NewRequest("GET", "/healthz", nil)
+	rr := &responseRecorder{header: make(http.Header), body: &strings.Builder{}}
+	s.Handler().ServeHTTP(rr, r)
+	if got := rr.header.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q", got)
+	}
+	if got := rr.header.Get("X-Frame-Options"); got != "DENY" {
+		t.Errorf("X-Frame-Options = %q", got)
+	}
+}
+
+func TestClientIPIgnoresForwardedForFromUntrustedPeer(t *testing.T) {
+	s := newServer(t, nil)
+	r, _ := http.NewRequest("GET", "/healthz", nil)
+	r.RemoteAddr = "198.51.100.7:1234"
+	r.Header.Set("X-Forwarded-For", "203.0.113.9")
+	if got := s.clientIP(r); got != "198.51.100.7" {
+		t.Errorf("clientIP = %q, want the direct peer", got)
+	}
+}
+
+func TestClientIPTrustsConfiguredProxy(t *testing.T) {
+	s := newServer(t, nil)
+	s.cfg.TrustedProxies = []string{"127.0.0.0/8", "10.0.0.0/8"}
+	r, _ := http.NewRequest("GET", "/healthz", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
+	r.Header.Set("X-Forwarded-For", "203.0.113.9, 10.1.2.3")
+	if got := s.clientIP(r); got != "203.0.113.9" {
+		t.Errorf("clientIP = %q, want 203.0.113.9", got)
+	}
+}
+
+// ---- Site route tests -----------------------------------------------------
+
+type fakeSiteService struct {
+	createFn  func(context.Context, site.Actor, site.CreateInput) (*site.Site, error)
+	getFn     func(context.Context, site.Actor, string) (*site.Site, error)
+	listFn    func(context.Context, site.Actor, site.ListFilter) ([]site.Site, error)
+	updateFn  func(context.Context, site.Actor, string, site.UpdateInput) (*site.Site, error)
+	deleteFn  func(context.Context, site.Actor, string) error
+	domainsFn func(context.Context, site.Actor, string) ([]site.Domain, error)
+}
+
+func (f *fakeSiteService) Create(ctx context.Context, a site.Actor, in site.CreateInput) (*site.Site, error) {
+	if f.createFn == nil {
+		return nil, errors.New("Create not expected")
+	}
+	return f.createFn(ctx, a, in)
+}
+func (f *fakeSiteService) Get(ctx context.Context, a site.Actor, id string) (*site.Site, error) {
+	if f.getFn == nil {
+		return nil, errors.New("Get not expected")
+	}
+	return f.getFn(ctx, a, id)
+}
+func (f *fakeSiteService) List(ctx context.Context, a site.Actor, fl site.ListFilter) ([]site.Site, error) {
+	if f.listFn == nil {
+		return nil, errors.New("List not expected")
+	}
+	return f.listFn(ctx, a, fl)
+}
+func (f *fakeSiteService) Update(ctx context.Context, a site.Actor, id string, in site.UpdateInput) (*site.Site, error) {
+	if f.updateFn == nil {
+		return nil, errors.New("Update not expected")
+	}
+	return f.updateFn(ctx, a, id, in)
+}
+func (f *fakeSiteService) Delete(ctx context.Context, a site.Actor, id string) error {
+	if f.deleteFn == nil {
+		return errors.New("Delete not expected")
+	}
+	return f.deleteFn(ctx, a, id)
+}
+func (f *fakeSiteService) Domains(ctx context.Context, a site.Actor, id string) ([]site.Domain, error) {
+	if f.domainsFn == nil {
+		return nil, nil
+	}
+	return f.domainsFn(ctx, a, id)
+}
+
+var _ siteService = (*fakeSiteService)(nil)
+
+func authedMock() *mockAuthService {
+	return &mockAuthService{
+		validateSess:  &iam.Session{UserID: "u1"},
+		meUser:        &iam.User{ID: "u1", Email: "owner@example.com"},
+		meMemberships: []iam.Membership{{TeamID: "t1", Role: "owner"}},
+	}
+}
+
+func siteServer(t *testing.T, fake *fakeSiteService) *Server {
+	t.Helper()
+	return New(authedMock(), &config.Config{SessionCookieName: "dp_session", SessionInsecure: true}, WithSites(fake))
+}
+
+func TestCreateSiteRoute(t *testing.T) {
+	var gotInput site.CreateInput
+	var gotActor site.Actor
+	fake := &fakeSiteService{
+		createFn: func(_ context.Context, a site.Actor, in site.CreateInput) (*site.Site, error) {
+			gotActor, gotInput = a, in
+			return &site.Site{ID: "s1", TeamID: in.TeamID, Slug: in.Slug, Name: in.Name, Type: in.Type,
+				State: site.StateDraft, Desired: site.DesiredRunning, Spec: in.Spec, SpecRevision: 1,
+				CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}, nil
+		},
+		domainsFn: func(context.Context, site.Actor, string) ([]site.Domain, error) {
+			return []site.Domain{{Hostname: "app.example.com", IsPrimary: true}}, nil
+		},
+	}
+	s := siteServer(t, fake)
+	body := `{"slug":"app","name":"App","type":"container","spec":{"image":"nginx:alpine","port":8080},"domains":["app.example.com"]}`
+	resp := serve(s, "POST", "/v1/sites", body, []*http.Cookie{{Name: "dp_session", Value: "tok"}}, "")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status %d body %s", resp.StatusCode, bodyString(t, resp))
+	}
+	if gotInput.TeamID != "t1" {
+		t.Errorf("team_id = %q, want the caller's only writable team", gotInput.TeamID)
+	}
+	if gotActor.UserID != "u1" || gotActor.Role("t1") != "owner" {
+		t.Errorf("actor = %+v", gotActor)
+	}
+	out := bodyString(t, resp)
+	if !strings.Contains(out, `"hostname"`) && !strings.Contains(out, `"domains":["app.example.com"]`) {
+		t.Errorf("domains missing: %s", out)
+	}
+}
+
+func TestCreateSiteRejectsSecretsUntilSupported(t *testing.T) {
+	fake := &fakeSiteService{}
+	s := siteServer(t, fake)
+	body := `{"slug":"app","name":"App","type":"container","spec":{"image":"x","port":1},"secrets":{"DB":"pw"}}`
+	resp := serve(s, "POST", "/v1/sites", body, []*http.Cookie{{Name: "dp_session", Value: "tok"}}, "")
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status %d body %s", resp.StatusCode, bodyString(t, resp))
+	}
+	if !strings.Contains(bodyString(t, resp), "secrets_not_supported") {
+		t.Errorf("unexpected body: %s", bodyString(t, resp))
+	}
+}
+
+func TestSiteErrorMapping(t *testing.T) {
+	cases := []struct {
+		err  error
+		code int
+		body string
+	}{
+		{site.ErrForbidden, http.StatusForbidden, "auth.forbidden"},
+		{site.ErrNotFound, http.StatusNotFound, "site.not_found"},
+		{site.ErrConflict, http.StatusConflict, "site.conflict"},
+		{site.ErrInvalidSpec, http.StatusUnprocessableEntity, "site.invalid_spec"},
+		{errors.New("sql: boom"), http.StatusInternalServerError, "internal_error"},
+	}
+	for _, tc := range cases {
+		fake := &fakeSiteService{
+			getFn: func(context.Context, site.Actor, string) (*site.Site, error) { return nil, tc.err },
+		}
+		s := siteServer(t, fake)
+		resp := serve(s, "GET", "/v1/sites/s1", "", []*http.Cookie{{Name: "dp_session", Value: "tok"}}, "")
+		if resp.StatusCode != tc.code {
+			t.Errorf("%v: status %d, want %d", tc.err, resp.StatusCode, tc.code)
+		}
+		if body := bodyString(t, resp); !strings.Contains(body, tc.body) {
+			t.Errorf("%v: body %s, want %s", tc.err, body, tc.body)
+		}
+	}
+}
+
+func TestListSitesRoute(t *testing.T) {
+	fake := &fakeSiteService{
+		listFn: func(_ context.Context, _ site.Actor, f site.ListFilter) ([]site.Site, error) {
+			if f.Limit != 2 || f.Type != site.TypeContainer {
+				t.Errorf("filter = %+v", f)
+			}
+			return []site.Site{
+				{ID: "b", TeamID: "t1", Slug: "b", Name: "B", Type: site.TypeContainer, State: site.StateDraft, Spec: []byte(`{}`)},
+				{ID: "a", TeamID: "t1", Slug: "a", Name: "A", Type: site.TypeContainer, State: site.StateDraft, Spec: []byte(`{}`)},
+			}, nil
+		},
+	}
+	s := siteServer(t, fake)
+	resp := serve(s, "GET", "/v1/sites?limit=2&type=container", "", []*http.Cookie{{Name: "dp_session", Value: "tok"}}, "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d body %s", resp.StatusCode, bodyString(t, resp))
+	}
+	body := bodyString(t, resp)
+	if !strings.Contains(body, `"next_cursor":"a"`) {
+		t.Errorf("next cursor missing: %s", body)
 	}
 }
 

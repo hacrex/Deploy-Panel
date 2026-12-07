@@ -1,6 +1,8 @@
 # API conventions
 
-Status: Draft v0.1. These conventions apply to the DeployPanel control plane API (`api/openapi.yaml`), used by the UI, `dpctl`, webhooks and the planned Terraform provider. Only `GET /healthz` is implemented today; `/v1/auth/*` and sites routes are drafted but not yet served.
+Status: Draft v0.1. These conventions apply to the DeployPanel control plane API (`api/openapi.yaml`), used by the UI, `dpctl`, webhooks and the planned Terraform provider.
+
+Implemented today: `GET /healthz`, `/v1/auth/login`, `/v1/auth/logout`, `/v1/me`, and the `/v1/sites` CRUD routes. Deployments, logs, incidents and nodes are still contracts only.
 
 ## 1. Base URL and versioning
 
@@ -18,10 +20,10 @@ Two schemes, both registered in `api/openapi.yaml`:
 | `cookieAuth` | `Cookie: dp_session=<value>` | Web UI, `dpctl` after `login` |
 | `bearerAuth` | `Authorization: Bearer <token>` | API tokens, Terraform provider, service accounts |
 
-- `POST /v1/auth/login` accepts `{email, password, totp?}` and sets an `HttpOnly`, `Secure`, `SameSite=Lax` `dp_session` cookie; returns `Me`.
+- `POST /v1/auth/login` accepts `{email, password, totp?}` and sets an `HttpOnly`, `Secure`, `SameSite=Lax` `dp_session` cookie; returns `Me`. Two-factor authentication is not implemented yet, so a non-empty `totp` is rejected instead of silently ignored.
 - `POST /v1/auth/logout` clears the session and revokes it in the `sessions` table.
 - `GET /v1/me` returns the current user and their team memberships/roles.
-- Login is rate-limited; failures return `429`. Wrong credentials return `401` without revealing whether the email exists.
+- Login is rate-limited per (email, IP): once the limit is hit, further attempts return `429` with `Retry-After` before any password hashing happens. Wrong credentials and disabled accounts both return `401` without revealing whether the email exists.
 - Sessions: cookie token hashed (`token_hash` in `sessions`), `mfa_verified` flag, `expires_at`, `revoked_at`, sliding `last_seen_at` on use.
 - API tokens: `token_hash` unique, `scopes` JSON array, `expires_at`, `last_used_at`; scoped to a user and optional team.
 
@@ -83,7 +85,7 @@ Response:
   - `viewer`: read and logs; no secrets.
   - `billing`: team and package data only.
 - Reseller hierarchy (`teams.parent_id`): a parent team's admins can act on child teams; package limits apply to the child and cannot exceed the parent's.
-- Every mutating action is written to `audit_log` in the same transaction as the change (`actor_type` ∈ user|token|system|agent, secrets redacted).
+- Every mutating action is written to `audit_log` in the same transaction as the change (`actor_type` ∈ user|token|system|agent, secrets redacted). Not implemented yet: IAM and Site mutations currently write no audit rows. This lands with the job/outbox dispatcher.
 
 ## 9. Operational notes
 

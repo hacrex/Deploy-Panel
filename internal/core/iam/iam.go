@@ -21,7 +21,7 @@ type Service struct {
 	sessionLifetime time.Duration // absolute session lifetime; default 24h
 }
 
-// New builds a Service over the given store, with argon2id password hashing,
+// New builds a Service over the given store, with bcrypt password hashing,
 // the given login rate limit, and a default 24h session lifetime.
 func New(store Store, maxAttempts int, lockoutFor time.Duration) *Service {
 	return &Service{
@@ -52,10 +52,33 @@ var (
 	ErrSessionRevoked = errors.New("session revoked")
 	// ErrAPITokenExpired is returned when an API token has expired.
 	ErrAPITokenExpired = errors.New("api token expired")
+	// ErrRateLimited is returned while a (email, ip) pair is locked out after
+	// too many failed login attempts.
+	ErrRateLimited = errors.New("too many login attempts")
+	// ErrAlreadyInitialized is returned by Bootstrap when users already exist.
+	ErrAlreadyInitialized = errors.New("control plane already has users")
+	// ErrWeakPassword is returned when a new password is shorter than the minimum.
+	ErrWeakPassword = errors.New("password must be at least 8 characters")
 )
 
-// dummyHash is an argon2id hash of a random password, used to keep the timing
-// of a missing-user login attempt similar to a real one.
+// MinPasswordLength is the minimum accepted password length for new accounts.
+const MinPasswordLength = 8
+
+// RateLimitedError carries the time left in the current lockout window so the
+// HTTP layer can send Retry-After.
+type RateLimitedError struct {
+	RetryAfter time.Duration
+}
+
+func (e *RateLimitedError) Error() string {
+	return ErrRateLimited.Error()
+}
+
+// Unwrap makes errors.Is(err, ErrRateLimited) true.
+func (e *RateLimitedError) Unwrap() error { return ErrRateLimited }
+
+// dummyHash is a bcrypt hash of a fixed password, used to keep the timing of a
+// missing-user login attempt similar to a real one.
 var dummyHash string
 
 func init() {
@@ -90,6 +113,41 @@ func (s *Service) Register(ctx context.Context, email, password string) (*User, 
 	return u, nil
 }
 
+// Bootstrap creates the first owner user, a team and the owner membership in
+// one transaction. It only runs while the users table is empty, so it is safe
+// to call on every start (for example from environment-seeded installs).
+func (s *Service) Bootstrap(ctx context.Context, teamName, email, password string) (*User, *Team, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	teamName = strings.TrimSpace(teamName)
+	if teamName == "" {
+		teamName = "Default"
+	}
+	if email == "" || password == "" {
+		return nil, nil, ErrInvalidCredentials
+	}
+	if len(password) < MinPasswordLength {
+		return nil, nil, ErrWeakPassword
+	}
+	n, err := s.store.CountUsers(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if n > 0 {
+		return nil, nil, ErrAlreadyInitialized
+	}
+	hash, err := s.hasher.Generate(password)
+	if err != nil {
+		return nil, nil, fmt.Errorf("hash password: %w", err)
+	}
+	u := &User{Email: email, PasswordHash: hash}
+	t := &Team{Name: teamName}
+	if err := s.store.CreateUserWithTeam(ctx, u, t, "owner"); err != nil {
+		return nil, nil, err
+	}
+	u.PasswordHash = ""
+	return u, t, nil
+}
+
 // Login verifies email/password (with rate limiting and timing protection),
 // creates a session, and returns the session plus the plain session token to
 // set as the dp_session cookie. The plain token is only returned here.
@@ -97,6 +155,11 @@ func (s *Service) Login(ctx context.Context, email, password, ip, userAgent stri
 	email = strings.ToLower(strings.TrimSpace(email))
 	if ip == "" {
 		ip = "0.0.0.0"
+	}
+
+	// Reject locked-out pairs before spending time on a password hash.
+	if locked, retryAfter := s.limiter.Check(email, ip); locked {
+		return nil, "", &RateLimitedError{RetryAfter: retryAfter}
 	}
 
 	// Always run a full hash compare so a missing user takes similar time.
@@ -128,7 +191,7 @@ func (s *Service) Login(ctx context.Context, email, password, ip, userAgent stri
 	s.limiter.Clear(email, ip)
 
 	plainToken := newSessionToken()
-	tokenHash := hashToken(plainToken)
+	tokenHash := HashToken(plainToken)
 	ses := &Session{
 		UserID:      user.ID,
 		TokenHash:   tokenHash,
@@ -188,15 +251,15 @@ func (s *Service) Me(ctx context.Context, ses *Session) (*User, []Membership, er
 // once) plus the stored token record.
 func (s *Service) IssueAPIToken(ctx context.Context, userID, teamID, name, scopes string, expiresAt *time.Time) (*APIToken, string, error) {
 	plainToken := newSessionToken()
-	tokenHash := hashToken(plainToken)
+	tokenHash := HashToken(plainToken)
 	t := &APIToken{
-		UserID:     userID,
-		TeamID:     teamID,
-		Name:       name,
-		TokenHash:  tokenHash,
-		Scopes:     scopes,
-		ExpiresAt:  expiresAt,
-		CreatedAt:  time.Now().UTC(),
+		UserID:    userID,
+		TeamID:    teamID,
+		Name:      name,
+		TokenHash: tokenHash,
+		Scopes:    scopes,
+		ExpiresAt: expiresAt,
+		CreatedAt: time.Now().UTC(),
 	}
 	if err := s.store.CreateAPIToken(ctx, t); err != nil {
 		return nil, "", err
@@ -245,9 +308,9 @@ func newSessionToken() string {
 	return hex.EncodeToString(b)
 }
 
-// hashToken hashes a high-entropy token with SHA-256 (tokens already have
-// high entropy, so a fast hash is fine; passwords use argon2id).
-func hashToken(token string) string {
+// HashToken hashes a high-entropy session or API token with SHA-256. Tokens
+// already have high entropy, so a fast hash is fine; passwords use bcrypt.
+func HashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }

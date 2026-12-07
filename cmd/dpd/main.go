@@ -1,9 +1,10 @@
 // Command dpd is the DeployPanel control plane. Scaffold: it loads config,
-// opens the database, applies migrations and serves a health endpoint.
-// See docs/ROADMAP.md for what v0.1 adds.
+// opens the database, applies migrations and serves the health and auth
+// endpoints. See docs/ROADMAP.md for what v0.1 adds.
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -13,18 +14,27 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/OWNER/deploypanel/internal/api"
 	"github.com/OWNER/deploypanel/internal/config"
 	"github.com/OWNER/deploypanel/internal/core/iam"
+	"github.com/OWNER/deploypanel/internal/core/site"
+	"github.com/OWNER/deploypanel/internal/logging"
+	"github.com/OWNER/deploypanel/internal/module"
 	"github.com/OWNER/deploypanel/internal/store"
 )
 
 var version = "0.0.0-dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "admin" {
+		runAdmin(os.Args[2:])
+		return
+	}
+
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -39,11 +49,12 @@ func main() {
 	if err := cfg.CheckSecretKey(); err != nil {
 		log.Fatalf("config: %v", err)
 	}
+	logger := logging.New(cfg.LogLevel)
 	if cfg.SecretKeyFile == "" {
-		log.Print("warning: DP_SECRET_KEY_FILE is not set; secrets cannot be stored yet")
+		logger.Warn("DP_SECRET_KEY_FILE is not set; secrets cannot be stored yet")
 	}
 	if !config.IsLoopbackAddr(cfg.Listen) {
-		log.Printf("warning: listening on %s, which is not loopback (DP_ALLOW_PUBLIC_LISTEN is set)", cfg.Listen)
+		logger.Warn("listening on a non-loopback address (DP_ALLOW_PUBLIC_LISTEN is set)", "listen", cfg.Listen)
 	}
 
 	if err := os.MkdirAll(filepath.Dir(cfg.DBPath), 0o750); err != nil {
@@ -66,14 +77,51 @@ func main() {
 		log.Printf("applied migrations: %v", applied)
 	}
 
+	// Validate DP_MODULES against the modules compiled into this binary. No
+	// modules ship yet, so any configured name is correctly reported as
+	// unavailable instead of being silently ignored.
+	registry := module.NewRegistry()
+	enabledModules, err := registry.Order(cfg.Modules)
+	if err != nil {
+		log.Fatalf("modules: %v", err)
+	}
+	if len(enabledModules) > 0 {
+		logger.Info("modules enabled", "count", len(enabledModules))
+	}
+
 	svc := iam.New(iam.NewDBStore(db), cfg.LoginMaxAttempts, cfg.LoginLockoutFor).
 		WithSessionLifetime(cfg.SessionLifetime)
-	apiSrv := api.New(svc, &cfg)
+
+	if cfg.BootstrapEmail != "" {
+		u, team, err := svc.Bootstrap(ctx, cfg.BootstrapTeam, cfg.BootstrapEmail, cfg.BootstrapPassword)
+		switch {
+		case errors.Is(err, iam.ErrAlreadyInitialized):
+			log.Print("bootstrap: users already exist, skipping")
+		case err != nil:
+			log.Fatalf("bootstrap: %v", err)
+		default:
+			log.Printf("bootstrap: created owner %s in team %q (%s)", u.Email, team.Name, team.ID)
+		}
+	}
+
+	siteSvc := site.NewService(site.NewDBStore(db))
+	apiSrv := api.New(svc, &cfg,
+		api.WithVersion(version),
+		api.WithDBPing(db.PingContext),
+		api.WithSites(siteSvc),
+		api.WithLogger(logger),
+	)
 
 	mux := http.NewServeMux()
 	mux.Handle("/", apiSrv.Handler())
 
-	srv := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -81,8 +129,78 @@ func main() {
 		_ = srv.Shutdown(shutdown)
 	}()
 
-	log.Printf("dpd %s listening on %s", version, cfg.Listen)
+	logger.Info("dpd listening", "version", version, "listen", cfg.Listen)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+// runAdmin implements `dpd admin create`: bootstrap the first owner without
+// starting the HTTP server. It is the CLI counterpart of DP_BOOTSTRAP_*.
+func runAdmin(args []string) {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "usage: dpd admin create --email you@example.com [--team Default] [--password ...]")
+		os.Exit(2)
+	}
+	switch args[0] {
+	case "create":
+	default:
+		fmt.Fprintf(os.Stderr, "unknown admin command %q\n", args[0])
+		os.Exit(2)
+	}
+
+	fs := flag.NewFlagSet("admin create", flag.ExitOnError)
+	email := fs.String("email", "", "owner email (required)")
+	password := fs.String("password", "", "owner password (or DP_ADMIN_PASSWORD, or read from stdin)")
+	teamName := fs.String("team", "", "team name (default: DP_BOOTSTRAP_TEAM or Default)")
+	dbPath := fs.String("db", "", "database path (default: DP_DB_PATH)")
+	_ = fs.Parse(args[1:])
+
+	cfg, err := config.FromEnv(os.Getenv)
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	if *dbPath != "" {
+		cfg.DBPath = *dbPath
+	}
+	if *teamName != "" {
+		cfg.BootstrapTeam = *teamName
+	}
+	if *email == "" {
+		log.Fatal("admin create: --email is required")
+	}
+
+	pw := *password
+	if pw == "" {
+		pw = os.Getenv("DP_ADMIN_PASSWORD")
+	}
+	if pw == "" {
+		fmt.Fprint(os.Stderr, "password: ")
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && strings.TrimSpace(line) == "" {
+			log.Fatalf("admin create: read password: %v", err)
+		}
+		pw = strings.TrimSpace(line)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(cfg.DBPath), 0o750); err != nil {
+		log.Fatalf("database directory: %v", err)
+	}
+	db, err := store.Open(cfg.DBPath)
+	if err != nil {
+		log.Fatalf("database: %v", err)
+	}
+	defer db.Close()
+
+	ctx := context.Background()
+	if _, err := store.Migrate(ctx, db); err != nil {
+		log.Fatalf("migrate: %v", err)
+	}
+
+	svc := iam.New(iam.NewDBStore(db), cfg.LoginMaxAttempts, cfg.LoginLockoutFor)
+	u, team, err := svc.Bootstrap(ctx, cfg.BootstrapTeam, *email, pw)
+	if err != nil {
+		log.Fatalf("admin create: %v", err)
+	}
+	fmt.Printf("created owner %s in team %q (%s)\n", u.Email, team.Name, team.ID)
 }

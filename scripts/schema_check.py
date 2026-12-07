@@ -24,6 +24,8 @@ FORBIDDEN = [
     (r"\bINSERT\s+OR\b", "use INSERT ... ON CONFLICT instead"),
     (r"\bWITHOUT\s+ROWID\b", "SQLite only"),
     (r"\bGLOB\b", "SQLite only"),
+    (r"\bDROP\s+COLUMN\b",
+     "not portable to SQLite < 3.35; rebuild the table in a new migration instead"),
 ]
 
 

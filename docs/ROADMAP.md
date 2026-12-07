@@ -32,7 +32,9 @@ Each milestone ends in something installable and testable on a fresh VPS. Requir
 | Repo, CI, release workflow | Done (workflows written, not yet run on GitHub) |
 | Migrations runner and SQLite store | Done, tested against real SQLite |
 | Config with secure-default validation | Done, tested |
-| Health endpoint | Done |
+| Health endpoint | Done: checks the database, reports the real version, returns 503 when it cannot reach SQLite |
 | Installer, systemd units, Dockerfiles | Written. Installer exercised with `--prefix` staging only; images and units not run on a real host |
-| IAM basics (users, sessions, login) | Not started. Tables exist |
+| IAM basics (users, sessions, login) | Done: bcrypt login, hashed sessions, rate limiting, owner bootstrap, API tokens |
+| Site service and `/v1/sites` CRUD | Done: validation, authorization, revision bumps, soft delete. No deploy yet |
 | Agent enrollment and mTLS stream | Not started. Contract drafted in `proto/` |
+| Docker runtime and Caddy proxy drivers | Not started. Interfaces in `internal/runtime` and `internal/proxy` |

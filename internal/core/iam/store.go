@@ -2,11 +2,11 @@ package iam
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
+
+	"github.com/OWNER/deploypanel/internal/id"
 )
 
 // Store is the persistence port used by the IAM service. Implementations run
@@ -17,6 +17,11 @@ type Store interface {
 	GetUserByID(ctx context.Context, id string) (*User, error)
 	GetUserByEmail(ctx context.Context, email string) (*User, error)
 	UpdatePasswordHash(ctx context.Context, id, hash string) error
+	CountUsers(ctx context.Context) (int64, error)
+	// CreateUserWithTeam inserts a user, a team and the membership linking them
+	// (with the given role) in one transaction. It is used to bootstrap the
+	// first owner of a fresh control plane.
+	CreateUserWithTeam(ctx context.Context, u *User, t *Team, role string) error
 
 	CreateSession(ctx context.Context, s *Session) error
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (*Session, error)
@@ -36,6 +41,13 @@ type Store interface {
 type Membership struct {
 	TeamID string
 	Role   string // owner | admin | developer | viewer | billing
+}
+
+// Team is a tenant: the unit that owns Sites, users and quotas.
+type Team struct {
+	ID        string
+	Name      string
+	CreatedAt time.Time
 }
 
 // DBStore implements Store over *sql.DB.
@@ -105,7 +117,8 @@ func (s *DBStore) GetUserByEmail(ctx context.Context, email string) (*User, erro
 func (s *DBStore) getUser(ctx context.Context, query string, arg any) (*User, error) {
 	var u User
 	var disabled int
-	err := s.db.QueryRowContext(ctx, query, arg).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.TOTPSecret, &disabled, &u.CreatedAt)
+	var createdAt string
+	err := s.db.QueryRowContext(ctx, query, arg).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.TOTPSecret, &disabled, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrUserNotFound
@@ -113,12 +126,60 @@ func (s *DBStore) getUser(ctx context.Context, query string, arg any) (*User, er
 		return nil, err
 	}
 	u.Disabled = disabled != 0
+	u.CreatedAt, err = time.Parse(time.RFC3339, createdAt)
+	if err != nil {
+		return nil, err
+	}
 	return &u, nil
 }
 
 func (s *DBStore) UpdatePasswordHash(ctx context.Context, id, hash string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash=? WHERE id=?`, hash, id)
 	return err
+}
+
+func (s *DBStore) CountUsers(ctx context.Context) (int64, error) {
+	var n int64
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM users`).Scan(&n)
+	return n, err
+}
+
+func (s *DBStore) CreateUserWithTeam(ctx context.Context, u *User, t *Team, role string) error {
+	if u.ID == "" {
+		u.ID = newULID()
+	}
+	if t.ID == "" {
+		t.ID = newULID()
+	}
+	now := time.Now().UTC()
+	if u.CreatedAt.IsZero() {
+		u.CreatedAt = now
+	}
+	if t.CreatedAt.IsZero() {
+		t.CreatedAt = now
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO users (id, email, password_hash, totp_secret, disabled, created_at)
+		 VALUES (?, ?, ?, ?, 0, ?)`,
+		u.ID, u.Email, u.PasswordHash, u.TOTPSecret, u.CreatedAt.Format(time.RFC3339)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO teams (id, name, created_at) VALUES (?, ?, ?)`,
+		t.ID, t.Name, t.CreatedAt.Format(time.RFC3339)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO memberships (team_id, user_id, role) VALUES (?, ?, ?)`,
+		t.ID, u.ID, role); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *DBStore) CreateSession(ctx context.Context, ses *Session) error {
@@ -147,10 +208,11 @@ func (s *DBStore) GetSessionByTokenHash(ctx context.Context, tokenHash string) (
 func (s *DBStore) getSession(ctx context.Context, query string, arg any) (*Session, error) {
 	var ses Session
 	var mfa int64
+	var createdAt, lastSeenAt, expiresAt string
 	var revokedAt sql.NullString
 	err := s.db.QueryRowContext(ctx, query, arg).Scan(
 		&ses.ID, &ses.UserID, &ses.TokenHash, &mfa, &ses.IP, &ses.UserAgent,
-		&ses.CreatedAt, &ses.LastSeenAt, &ses.ExpiresAt, &revokedAt,
+		&createdAt, &lastSeenAt, &expiresAt, &revokedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -159,6 +221,15 @@ func (s *DBStore) getSession(ctx context.Context, query string, arg any) (*Sessi
 		return nil, err
 	}
 	ses.MFAVerified = mfa != 0
+	if ses.CreatedAt, err = time.Parse(time.RFC3339, createdAt); err != nil {
+		return nil, err
+	}
+	if ses.LastSeenAt, err = time.Parse(time.RFC3339, lastSeenAt); err != nil {
+		return nil, err
+	}
+	if ses.ExpiresAt, err = time.Parse(time.RFC3339, expiresAt); err != nil {
+		return nil, err
+	}
 	if revokedAt.Valid {
 		t, perr := time.Parse(time.RFC3339, revokedAt.String)
 		if perr != nil {
@@ -199,21 +270,28 @@ func (s *DBStore) CreateAPIToken(ctx context.Context, t *APIToken) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO api_tokens (id, user_id, team_id, name, token_hash, scopes, expires_at, last_used_at, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
-		t.ID, t.UserID, t.TeamID, t.Name, t.TokenHash, t.Scopes, expiresAtStr(t.ExpiresAt), t.CreatedAt.Format(time.RFC3339))
+		t.ID, t.UserID, nullableString(t.TeamID), t.Name, t.TokenHash, t.Scopes,
+		nullableTime(t.ExpiresAt), t.CreatedAt.Format(time.RFC3339))
 	return err
 }
 
 func (s *DBStore) GetAPITokenByHash(ctx context.Context, tokenHash string) (*APIToken, error) {
 	var t APIToken
+	var teamID sql.NullString
 	var expiresAt sql.NullString
 	var lastUsedAt sql.NullString
+	var createdAt string
 	err := s.db.QueryRowContext(ctx,
 		`SELECT id, user_id, team_id, name, token_hash, scopes, expires_at, last_used_at, created_at FROM api_tokens WHERE token_hash=?`,
-		tokenHash).Scan(&t.ID, &t.UserID, &t.TeamID, &t.Name, &t.TokenHash, &t.Scopes, &expiresAt, &lastUsedAt, &t.CreatedAt)
+		tokenHash).Scan(&t.ID, &t.UserID, &teamID, &t.Name, &t.TokenHash, &t.Scopes, &expiresAt, &lastUsedAt, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrAPITokenNotFound
 		}
+		return nil, err
+	}
+	t.TeamID = teamID.String
+	if t.CreatedAt, err = time.Parse(time.RFC3339, createdAt); err != nil {
 		return nil, err
 	}
 	if expiresAt.Valid {
@@ -271,9 +349,18 @@ func boolToInt(b bool) int {
 	return 0
 }
 
-func expiresAtStr(t *time.Time) string {
+// nullableString stores "" as a real SQL NULL so optional foreign keys and
+// timestamps behave the same on SQLite and PostgreSQL.
+func nullableString(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func nullableTime(t *time.Time) any {
 	if t == nil {
-		return ""
+		return nil
 	}
 	return t.UTC().Format(time.RFC3339)
 }
@@ -287,34 +374,5 @@ var (
 	ErrAPITokenNotFound = errors.New("api token not found")
 )
 
-// newULID generates a sortable 26-char ULID ([0-9A-HJKMNP-TV-Z]) matching the
-// API ID pattern: 48-bit timestamp (ms) + 80-bit randomness, Crockford base32.
-func newULID() string {
-	var ms uint64 = uint64(time.Now().UnixMilli())
-	var b [16]byte
-	for i := 5; i >= 0; i-- {
-		b[i] = byte(ms)
-		ms >>= 8
-	}
-	if _, err := rand.Read(b[6:]); err != nil {
-		panic(fmt.Sprintf("ulid: cannot read randomness: %v", err))
-	}
-	const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-	var out [26]byte
-	var bitBuf uint32
-	var bits int
-	var oi int
-	for _, v := range b {
-		bitBuf = (bitBuf << 8) | uint32(v)
-		bits += 8
-		for bits >= 5 {
-			bits -= 5
-			out[oi] = alphabet[(bitBuf>>bits)&0x1F]
-			oi++
-		}
-	}
-	if bits > 0 {
-		out[oi] = alphabet[(bitBuf<<(5-bits))&0x1F]
-	}
-	return string(out[:])
-}
+// newULID is kept as a package-local alias for tests and callers in this package.
+func newULID() string { return id.New() }

@@ -4,7 +4,9 @@
 
 A lightweight, self-hosted web panel that runs everything as a **Site**: container apps, Compose stacks, PHP and WordPress sites, Node and Python apps, static sites and reverse proxies. It combines the deploy experience of CapRover, Coolify, Dokploy and Dokku with the hosting features of CloudPanel and CyberPanel, and adds built-in observability, secure-by-default access and restore-tested backups.
 
-Status: scaffold. Docs and data model are drafted, code is a skeleton.
+Status: early scaffold. Config, migrations, IAM (login, sessions, rate limiting, owner
+bootstrap), the Site domain model with store/service, and `/v1/sites` CRUD are implemented.
+The agent, Docker and Caddy drivers, deployments, logs and the UI are not.
 
 ## Read in this order
 

@@ -126,13 +126,17 @@ CREATE INDEX sites_team_state ON sites(team_id, state);
 CREATE TABLE site_domains (
     id          TEXT PRIMARY KEY,
     site_id     TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
-    hostname    TEXT NOT NULL UNIQUE,
+    hostname    TEXT NOT NULL,
     is_primary  INTEGER NOT NULL DEFAULT 0,
     redirect_to TEXT,                                -- hostname to redirect to, optional
     tls_mode    TEXT NOT NULL DEFAULT 'acme-http' CHECK (tls_mode IN ('acme-http','acme-dns','custom','off')),
     path_prefix TEXT NOT NULL DEFAULT '/',
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    -- Several Sites may share a hostname as long as their path prefixes differ.
+    UNIQUE (hostname, path_prefix)
 );
+-- At most one primary domain per Site. Partial indexes work on SQLite and PostgreSQL.
+CREATE UNIQUE INDEX site_domains_one_primary ON site_domains(site_id) WHERE is_primary = 1;
 
 CREATE TABLE certificates (
     id          TEXT PRIMARY KEY,
@@ -336,7 +340,6 @@ CREATE TABLE alert_rules (
     site_id   TEXT REFERENCES sites(id) ON DELETE CASCADE,
     kind      TEXT NOT NULL,                         -- crash | oom | disk | cert_expiry | backup_failed | cpu | mem
     threshold TEXT,
-    channels  TEXT NOT NULL DEFAULT '[]',            -- JSON array of channel ids
     enabled   INTEGER NOT NULL DEFAULT 1
 );
 

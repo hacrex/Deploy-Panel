@@ -1,0 +1,282 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/OWNER/deploypanel/internal/core/site"
+)
+
+// siteService is the Site surface the API handlers need. site.Service satisfies it.
+type siteService interface {
+	Create(ctx context.Context, actor site.Actor, in site.CreateInput) (*site.Site, error)
+	Get(ctx context.Context, actor site.Actor, siteID string) (*site.Site, error)
+	List(ctx context.Context, actor site.Actor, f site.ListFilter) ([]site.Site, error)
+	Update(ctx context.Context, actor site.Actor, siteID string, in site.UpdateInput) (*site.Site, error)
+	Delete(ctx context.Context, actor site.Actor, siteID string) error
+	Domains(ctx context.Context, actor site.Actor, siteID string) ([]site.Domain, error)
+}
+
+// createSiteRequest matches api/openapi.yaml SiteCreate.
+type createSiteRequest struct {
+	TeamID  string            `json:"team_id,omitempty"`
+	NodeID  string            `json:"node_id,omitempty"`
+	Slug    string            `json:"slug"`
+	Name    string            `json:"name"`
+	Type    string            `json:"type"`
+	Spec    json.RawMessage   `json:"spec"`
+	Limits  site.Limits       `json:"limits,omitempty"`
+	Domains []string          `json:"domains,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	// Secrets cannot be stored until the encryption service lands; non-empty
+	// values are rejected rather than silently ignored.
+	Secrets map[string]string `json:"secrets,omitempty"`
+}
+
+// updateSiteRequest matches api/openapi.yaml SiteUpdate.
+type updateSiteRequest struct {
+	Name         *string            `json:"name,omitempty"`
+	Spec         json.RawMessage    `json:"spec,omitempty"`
+	Limits       *site.Limits       `json:"limits,omitempty"`
+	DesiredState *site.DesiredState `json:"desired_state,omitempty"`
+}
+
+// siteResponse matches api/openapi.yaml Site.
+type siteResponse struct {
+	ID           string          `json:"id"`
+	TeamID       string          `json:"team_id"`
+	NodeID       string          `json:"node_id,omitempty"`
+	ParentSiteID string          `json:"parent_site_id,omitempty"`
+	Slug         string          `json:"slug"`
+	Name         string          `json:"name"`
+	Type         string          `json:"type"`
+	State        string          `json:"state"`
+	DesiredState string          `json:"desired_state"`
+	Spec         json.RawMessage `json:"spec"`
+	SpecRevision int64           `json:"spec_revision"`
+	Limits       site.Limits     `json:"limits"`
+	Domains      []string        `json:"domains,omitempty"`
+	CreatedAt    string          `json:"created_at"`
+	UpdatedAt    string          `json:"updated_at"`
+}
+
+type siteListResponse struct {
+	Items      []siteResponse `json:"items"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+}
+
+func (s *Server) handleListSites(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit := 0
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			writeError(w, http.StatusBadRequest, "invalid_request", "limit must be a positive integer")
+			return
+		}
+		limit = n
+	}
+	f := site.ListFilter{
+		Type:   site.Type(q.Get("type")),
+		State:  site.State(q.Get("state")),
+		Limit:  limit,
+		Cursor: q.Get("cursor"),
+	}
+	// Clamp here so next_cursor is computed from the same page size the
+	// service uses.
+	if f.Limit == 0 {
+		f.Limit = 50
+	}
+	if f.Limit > 200 {
+		f.Limit = 200
+	}
+	sites, err := s.sites.List(r.Context(), actorFromRequest(r), f)
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	out := siteListResponse{Items: make([]siteResponse, 0, len(sites))}
+	for i := range sites {
+		out.Items = append(out.Items, toSiteResponse(&sites[i], nil))
+	}
+	if len(out.Items) == f.Limit {
+		out.NextCursor = sites[len(sites)-1].ID
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
+	var req createSiteRequest
+	if err := decodeStrict(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "unable to parse body")
+		return
+	}
+	if len(req.Secrets) > 0 {
+		writeError(w, http.StatusBadRequest, "site.secrets_not_supported", "secret storage is not available yet")
+		return
+	}
+	actor := actorFromRequest(r)
+	teamID := req.TeamID
+	if teamID == "" {
+		teamID = soleWritableTeam(actor)
+		if teamID == "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "team_id is required")
+			return
+		}
+	}
+	si, err := s.sites.Create(r.Context(), actor, site.CreateInput{
+		TeamID:  teamID,
+		NodeID:  req.NodeID,
+		Slug:    req.Slug,
+		Name:    req.Name,
+		Type:    site.Type(req.Type),
+		Spec:    req.Spec,
+		Limits:  req.Limits,
+		Domains: req.Domains,
+		Env:     req.Env,
+	})
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	domains, _ := s.sites.Domains(r.Context(), actor, si.ID)
+	writeJSON(w, http.StatusCreated, toSiteResponse(si, domains))
+}
+
+func (s *Server) handleGetSite(w http.ResponseWriter, r *http.Request) {
+	actor := actorFromRequest(r)
+	si, err := s.sites.Get(r.Context(), actor, r.PathValue("siteId"))
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	domains, err := s.sites.Domains(r.Context(), actor, si.ID)
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toSiteResponse(si, domains))
+}
+
+func (s *Server) handleUpdateSite(w http.ResponseWriter, r *http.Request) {
+	var req updateSiteRequest
+	if err := decodeStrict(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "unable to parse body")
+		return
+	}
+	actor := actorFromRequest(r)
+	si, err := s.sites.Update(r.Context(), actor, r.PathValue("siteId"), site.UpdateInput{
+		Name:         req.Name,
+		Spec:         req.Spec,
+		Limits:       req.Limits,
+		DesiredState: req.DesiredState,
+	})
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	domains, _ := s.sites.Domains(r.Context(), actor, si.ID)
+	writeJSON(w, http.StatusOK, toSiteResponse(si, domains))
+}
+
+func (s *Server) handleDeleteSite(w http.ResponseWriter, r *http.Request) {
+	if err := s.sites.Delete(r.Context(), actorFromRequest(r), r.PathValue("siteId")); err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// ---- helpers --------------------------------------------------------------
+
+// decodeStrict decodes exactly one JSON object and rejects unknown fields.
+func decodeStrict(r *http.Request, dst any) error {
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return errors.New("unexpected data after the JSON object")
+	}
+	return nil
+}
+
+// actorFromRequest builds a Site actor from the authenticated user and the
+// memberships attached by requireAuth.
+func actorFromRequest(r *http.Request) site.Actor {
+	roles := map[string]string{}
+	for _, m := range MembershipsFromCtx(r) {
+		roles[m.TeamID] = m.Role
+	}
+	a := site.Actor{Roles: roles}
+	if u := UserFromCtx(r); u != nil {
+		a.UserID = u.ID
+	}
+	return a
+}
+
+// soleWritableTeam returns the caller's only writable team, or "" when there
+// are none or several (in which case team_id must be supplied).
+func soleWritableTeam(a site.Actor) string {
+	var found string
+	for teamID, role := range a.Roles {
+		if !site.CanWrite(role) {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = teamID
+	}
+	return found
+}
+
+func toSiteResponse(si *site.Site, domains []site.Domain) siteResponse {
+	out := siteResponse{
+		ID:           si.ID,
+		TeamID:       si.TeamID,
+		NodeID:       si.NodeID,
+		ParentSiteID: si.ParentSiteID,
+		Slug:         si.Slug,
+		Name:         si.Name,
+		Type:         string(si.Type),
+		State:        string(si.State),
+		DesiredState: string(si.Desired),
+		Spec:         si.Spec,
+		SpecRevision: si.SpecRevision,
+		Limits:       si.Limits,
+		CreatedAt:    si.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt:    si.UpdatedAt.UTC().Format(time.RFC3339),
+	}
+	if len(si.Spec) == 0 {
+		out.Spec = json.RawMessage(`{}`)
+	}
+	for _, d := range domains {
+		out.Domains = append(out.Domains, d.Hostname)
+	}
+	return out
+}
+
+// writeSiteError maps Site service errors to stable API codes without leaking
+// driver or SQL details.
+func (s *Server) writeSiteError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, site.ErrForbidden):
+		writeError(w, http.StatusForbidden, "auth.forbidden", "you do not have access to this team")
+	case errors.Is(err, site.ErrNotFound):
+		writeError(w, http.StatusNotFound, "site.not_found", "site not found")
+	case errors.Is(err, site.ErrConflict):
+		writeError(w, http.StatusConflict, "site.conflict", "slug or hostname already in use")
+	case errors.Is(err, site.ErrInvalidSpec), errors.Is(err, site.ErrInvalidInput):
+		writeError(w, http.StatusUnprocessableEntity, "site.invalid_spec", err.Error())
+	default:
+		s.logger.Error("site operation failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+	}
+}

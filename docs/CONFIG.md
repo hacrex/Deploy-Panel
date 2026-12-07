@@ -15,10 +15,34 @@
 | `DP_DB_DRIVER` | `sqlite` | `sqlite` only for now. `postgres` is planned and is rejected with a clear error |
 | `DP_DB_PATH` | `/var/lib/deploypanel/dpd.db` | SQLite file path. The parent directory is created if missing |
 | `DP_SECRET_KEY_FILE` | empty | Master key file for encrypting secrets. Mode `0600` or stricter, at least 32 bytes. Not set means secrets cannot be stored yet and `dpd` logs a warning |
-| `DP_MODULES` | empty | Comma-separated optional modules to enable, for example `wordpress,dns,waf` |
+| `DP_MODULES` | empty | Comma-separated optional modules to enable. Validated against the modules compiled into the binary; no modules ship yet, so a non-empty value fails at startup instead of being ignored |
 | `DP_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
-| `DP_LOG_TTL` | `7d` | How long site logs are kept. Accepts Go durations plus a `d` suffix (`36h`, `14d`) |
-| `DP_METRIC_TTL` | `30d` | How long container metrics are kept |
+| `DP_LOG_TTL` | `7d` | How long site logs are kept. Accepts Go durations plus a `d` suffix (`36h`, `14d`). Parsed now; pruning lands with log storage |
+| `DP_METRIC_TTL` | `30d` | How long container metrics are kept. Parsed now; pruning lands with metrics |
+| `DP_SESSION_COOKIE_NAME` | `dp_session` | Name of the session cookie |
+| `DP_SESSION_LIFETIME` | `24h` | Absolute session lifetime |
+| `DP_SESSION_INSECURE` | `false` | Allow a non-`Secure` cookie. Development on plain HTTP only |
+| `DP_LOGIN_MAX_ATTEMPTS` | `5` | Failed logins per (email, IP) before lockout |
+| `DP_LOGIN_LOCKOUT_FOR` | `15m` | Lockout window duration |
+| `DP_TRUSTED_PROXIES` | empty | Comma-separated IPs or CIDRs whose `X-Forwarded-For` is trusted. Empty means the direct peer address is used |
+| `DP_BOOTSTRAP_EMAIL` | empty | First owner email. Only used while the users table is empty |
+| `DP_BOOTSTRAP_PASSWORD` | empty | First owner password (minimum 8 characters). Set together with the email |
+| `DP_BOOTSTRAP_TEAM` | `Default` | Name of the team created for the first owner |
+
+### First owner
+
+A fresh database has no users, so nothing can log in until an owner exists. Create one with:
+
+```
+dpd admin create --email you@example.com --team Default
+```
+
+It prompts for the password (or reads `DP_ADMIN_PASSWORD`, then `--password`). The command
+runs migrations, creates the user, the team and the `owner` membership in one transaction,
+and refuses to run if users already exist.
+
+For unattended installs, set `DP_BOOTSTRAP_EMAIL` and `DP_BOOTSTRAP_PASSWORD`; `dpd` creates
+the owner on first start and skips the step on later starts.
 
 ### Secure defaults
 
@@ -69,6 +93,14 @@ The systemd unit reads these from `DP_SERVER` and `DP_ENROLL_TOKEN` in `/etc/dep
 | `/etc/deploypanel/agent.env` | Agent settings | root:dp-agent, 0640 |
 | `/etc/deploypanel/secret.key` | Master key | deploypanel, 0600 |
 | `/var/lib/deploypanel/` | SQLite database and state | deploypanel, 0750 |
+
+## Parsed but not wired yet
+
+These are validated so a typo fails fast, but no code reads them at runtime yet:
+
+- `DP_PUBLIC_URL` — links and ACME challenges. Set it now; it will be used once the proxy and email paths land.
+- `DP_AGENT_LISTEN` — the agent gRPC listener is still a stub; the address is reserved.
+- `DP_LOG_TTL`, `DP_METRIC_TTL` — pruning needs log and metric storage.
 
 ## Planned
 
