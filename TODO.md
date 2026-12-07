@@ -1,9 +1,66 @@
 # TODO
 
-Working list derived from the architecture review. P0 is done; P1 is partially done
-(Site service and API landed, agent/runtime/proxy/jobs remain).
+Working list derived from the architecture review. P0 is done; P1 Site service/API landed.
+MVP (v0.1) = agent enrollment + mTLS → Docker runtime → job dispatcher → Caddy proxy → domain/routes → encrypted secrets → deployment pipeline → logs/stats → dpctl.
 
 Legend: `[ ]` open · `[x]` done · `P0` blocks usable product · `P1` v0.1 · `P2` later · `P3` cleanup
+
+---
+## MVP — v0.1 (ordered, do one at a time)
+
+### 1. Agent enrollment & mTLS stream (cmd/dp-agent)
+- [x] Implement `cmd/dp-agent` enrollment: one-time token → client cert via `Enroll` RPC
+- [x] Maintain bidirectional `Connect` stream with reconnect/backoff
+- [x] Agent receives jobs, acks, executes (stub), reports results
+- [x] Control-plane agent registry: track enrolled nodes, certs, last_seen
+- [x] Signed job issuance + job signer keys on control plane
+- [ ] CGO-guarded SQLite test for agent registry (real DB)
+
+### 2. Docker runtime driver (internal/runtime)
+- [x] `runtime.DockerDriver`: Apply (pull/create/start/health), Remove
+- [x] Logs streaming, Stats sampling, Exec, Events
+- [x] Docker socket confined to agent only (driver uses docker CLI)
+- [x] Unit tests with fake/mock Docker client where possible
+
+### 3. Job/outbox dispatcher
+- [x] Outbox publisher + job dispatcher (`jobs`, `event_outbox`, `event_deliveries`)
+- [x] Retries with backoff, dead-lettering, idempotency keys
+- [x] Job allowlists and idempotency enforcement on the agent
+
+### 4. Caddy proxy driver (internal/proxy)
+- [x] `proxy.CaddyDriver` against Caddy admin API (atomic load, last-known-good rollback)
+- [x] Bind Caddy admin API to loopback / Unix socket (configurable adminURL)
+- [x] Route model: host, path prefix, TLS mode, redirect, static root, headers, upstream
+- [ ] Persist Caddy data (certs); HTTP-01 vs DNS-01
+- [x] Validate config before applying; keep previous config on failure
+
+### 5. Domain management API
+- [x] `/v1/sites/{siteId}/domains` add/remove/set-primary routes
+- [x] Domain validation + uniqueness (hostname, path_prefix)
+
+### 6. Encrypted secrets
+- [ ] Secret encryption service (encrypt/decrypt at rest)
+- [ ] Encrypted secret storage; writes rejected until service exists (current behavior kept)
+- [ ] Secrets never returned by GET endpoints
+
+### 7. Deployment pipeline
+- [ ] Site create → deploy for image, Dockerfile and Compose
+- [ ] Deployment history, revisions and rollback
+- [ ] `/v1/sites/{siteId}/deployments` and rollback routes
+
+### 8. Logs and stats
+- [ ] Log ingestion + streaming (`/v1/sites/{siteId}/logs`)
+- [ ] Metric ingestion + stats (`/v1/sites/{siteId}/stats`)
+- [ ] Crash snapshots / incidents (`/v1/sites/{siteId}/incidents`)
+
+### 9. dpctl
+- [ ] `dpctl login`, `sites list|create|delete`, `deploy <site>`, `logs <site>`
+- [ ] `dpctl backup`, `import` (stubs OK for MVP)
+
+### 10. End-to-end smoke test
+- [ ] Fresh VPS → deployed app in under 10 minutes (documented steps)
+- [ ] Idle RSS under 150 MB
+- [ ] Zero public admin ports (installer self-test)
 
 ---
 

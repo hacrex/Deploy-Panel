@@ -21,6 +21,9 @@ type Store interface {
 	Update(ctx context.Context, s *Site) error
 	SoftDelete(ctx context.Context, id string, at time.Time) error
 	Domains(ctx context.Context, siteID string) ([]Domain, error)
+	AddDomain(ctx context.Context, siteID string, d Domain) error
+	RemoveDomain(ctx context.Context, siteID, domainID string) error
+	SetPrimaryDomain(ctx context.Context, siteID, domainID string) error
 }
 
 var (
@@ -236,6 +239,64 @@ func (s *DBStore) Domains(ctx context.Context, siteID string) ([]Domain, error) 
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+func (s *DBStore) AddDomain(ctx context.Context, siteID string, d Domain) error {
+	if d.ID == "" {
+		d.ID = id.New()
+	}
+	if d.PathPrefix == "" {
+		d.PathPrefix = "/"
+	}
+	if d.TLSMode == "" {
+		d.TLSMode = "acme-http"
+	}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO site_domains (id, site_id, hostname, is_primary, redirect_to, tls_mode, path_prefix, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		d.ID, siteID, d.Hostname, boolInt(d.IsPrimary), nullable(d.RedirectTo), d.TLSMode, d.PathPrefix, time.Now().UTC().Format(time.RFC3339))
+	if err != nil {
+		if isUnique(err) {
+			return ErrConflict
+		}
+		return err
+	}
+	return nil
+}
+
+func (s *DBStore) RemoveDomain(ctx context.Context, siteID, domainID string) error {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM site_domains WHERE id=? AND site_id=?`, domainID, siteID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *DBStore) SetPrimaryDomain(ctx context.Context, siteID, domainID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Unset existing primary for this site.
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE site_domains SET is_primary=0 WHERE site_id=? AND is_primary=1`, siteID); err != nil {
+		return err
+	}
+	// Set the new primary.
+	res, err := tx.ExecContext(ctx,
+		`UPDATE site_domains SET is_primary=1 WHERE id=? AND site_id=?`, domainID, siteID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
 }
 
 // scanner is satisfied by *sql.Row and *sql.Rows.

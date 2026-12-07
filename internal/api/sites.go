@@ -20,6 +20,9 @@ type siteService interface {
 	Update(ctx context.Context, actor site.Actor, siteID string, in site.UpdateInput) (*site.Site, error)
 	Delete(ctx context.Context, actor site.Actor, siteID string) error
 	Domains(ctx context.Context, actor site.Actor, siteID string) ([]site.Domain, error)
+	AddDomain(ctx context.Context, actor site.Actor, siteID, hostname string) error
+	RemoveDomain(ctx context.Context, actor site.Actor, siteID, domainID string) error
+	SetPrimaryDomain(ctx context.Context, actor site.Actor, siteID, domainID string) error
 }
 
 // createSiteRequest matches api/openapi.yaml SiteCreate.
@@ -259,6 +262,67 @@ func toSiteResponse(si *site.Site, domains []site.Domain) siteResponse {
 	}
 	for _, d := range domains {
 		out.Domains = append(out.Domains, d.Hostname)
+	}
+	return out
+}
+
+// ---- Domain management request types -------------------------------------
+
+type addDomainRequest struct {
+	Hostname string `json:"hostname"`
+}
+
+// ---- Domain management handlers ------------------------------------------
+
+func (s *Server) handleAddDomain(w http.ResponseWriter, r *http.Request) {
+	var req addDomainRequest
+	if err := decodeStrict(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "unable to parse body")
+		return
+	}
+	if err := s.sites.AddDomain(r.Context(), actorFromRequest(r), r.PathValue("siteId"), req.Hostname); err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	domains, _ := s.sites.Domains(r.Context(), actorFromRequest(r), r.PathValue("siteId"))
+	writeJSON(w, http.StatusCreated, toDomainResponse(domains))
+}
+
+func (s *Server) handleRemoveDomain(w http.ResponseWriter, r *http.Request) {
+	if err := s.sites.RemoveDomain(r.Context(), actorFromRequest(r), r.PathValue("siteId"), r.PathValue("domainId")); err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleSetPrimaryDomain(w http.ResponseWriter, r *http.Request) {
+	if err := s.sites.SetPrimaryDomain(r.Context(), actorFromRequest(r), r.PathValue("siteId"), r.PathValue("domainId")); err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	domains, _ := s.sites.Domains(r.Context(), actorFromRequest(r), r.PathValue("siteId"))
+	writeJSON(w, http.StatusOK, toDomainResponse(domains))
+}
+
+type domainResponse struct {
+	ID         string `json:"id"`
+	Hostname   string `json:"hostname"`
+	IsPrimary  bool   `json:"is_primary"`
+	TLSMode    string `json:"tls_mode"`
+	PathPrefix string `json:"path_prefix"`
+}
+
+func toDomainResponse(domains []site.Domain) []domainResponse {
+	out := make([]domainResponse, 0, len(domains))
+	for _, d := range domains {
+		out = append(out, domainResponse{
+			ID:         d.ID,
+			Hostname:   d.Hostname,
+			IsPrimary:  d.IsPrimary,
+			TLSMode:    d.TLSMode,
+			PathPrefix: d.PathPrefix,
+		})
 	}
 	return out
 }

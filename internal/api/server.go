@@ -105,6 +105,9 @@ func (s *Server) routes() {
 		s.mux.HandleFunc("GET /v1/sites/{siteId}", s.requireAuth(s.handleGetSite))
 		s.mux.HandleFunc("PATCH /v1/sites/{siteId}", s.requireAuth(s.handleUpdateSite))
 		s.mux.HandleFunc("DELETE /v1/sites/{siteId}", s.requireAuth(s.handleDeleteSite))
+		s.mux.HandleFunc("POST /v1/sites/{siteId}/domains", s.requireAuth(s.handleAddDomain))
+		s.mux.HandleFunc("DELETE /v1/sites/{siteId}/domains/{domainId}", s.requireAuth(s.handleRemoveDomain))
+		s.mux.HandleFunc("PUT /v1/sites/{siteId}/domains/{domainId}/primary", s.requireAuth(s.handleSetPrimaryDomain))
 	}
 }
 

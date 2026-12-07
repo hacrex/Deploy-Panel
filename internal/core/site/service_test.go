@@ -105,6 +105,57 @@ func (m *memStore) Domains(_ context.Context, siteID string) ([]Domain, error) {
 	return m.domains[siteID], nil
 }
 
+func (m *memStore) AddDomain(_ context.Context, siteID string, d Domain) error {
+	if _, ok := m.sites[siteID]; !ok {
+		return ErrNotFound
+	}
+	if d.ID == "" {
+		d.ID = id.New()
+	}
+	if d.PathPrefix == "" {
+		d.PathPrefix = "/"
+	}
+	if d.TLSMode == "" {
+		d.TLSMode = "acme-http"
+	}
+	m.domains[siteID] = append(m.domains[siteID], d)
+	return nil
+}
+
+func (m *memStore) RemoveDomain(_ context.Context, siteID, domainID string) error {
+	if _, ok := m.sites[siteID]; !ok {
+		return ErrNotFound
+	}
+	domains := m.domains[siteID]
+	for i, d := range domains {
+		if d.ID == domainID {
+			m.domains[siteID] = append(domains[:i], domains[i+1:]...)
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (m *memStore) SetPrimaryDomain(_ context.Context, siteID, domainID string) error {
+	if _, ok := m.sites[siteID]; !ok {
+		return ErrNotFound
+	}
+	// Unset existing primary.
+	for i := range m.domains[siteID] {
+		if m.domains[siteID][i].IsPrimary {
+			m.domains[siteID][i].IsPrimary = false
+		}
+	}
+	// Set new primary.
+	for i := range m.domains[siteID] {
+		if m.domains[siteID][i].ID == domainID {
+			m.domains[siteID][i].IsPrimary = true
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
 func ownerActor(teamID string) Actor {
 	return Actor{UserID: "u1", Roles: map[string]string{teamID: "owner"}}
 }

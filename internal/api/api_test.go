@@ -392,6 +392,9 @@ type fakeSiteService struct {
 	updateFn  func(context.Context, site.Actor, string, site.UpdateInput) (*site.Site, error)
 	deleteFn  func(context.Context, site.Actor, string) error
 	domainsFn func(context.Context, site.Actor, string) ([]site.Domain, error)
+	addDomainFn     func(context.Context, site.Actor, string, string) error
+	removeDomainFn  func(context.Context, site.Actor, string, string) error
+	setPrimaryFn    func(context.Context, site.Actor, string, string) error
 }
 
 func (f *fakeSiteService) Create(ctx context.Context, a site.Actor, in site.CreateInput) (*site.Site, error) {
@@ -429,6 +432,24 @@ func (f *fakeSiteService) Domains(ctx context.Context, a site.Actor, id string) 
 		return nil, nil
 	}
 	return f.domainsFn(ctx, a, id)
+}
+func (f *fakeSiteService) AddDomain(ctx context.Context, a site.Actor, siteID, hostname string) error {
+	if f.addDomainFn == nil {
+		return errors.New("AddDomain not expected")
+	}
+	return f.addDomainFn(ctx, a, siteID, hostname)
+}
+func (f *fakeSiteService) RemoveDomain(ctx context.Context, a site.Actor, siteID, domainID string) error {
+	if f.removeDomainFn == nil {
+		return errors.New("RemoveDomain not expected")
+	}
+	return f.removeDomainFn(ctx, a, siteID, domainID)
+}
+func (f *fakeSiteService) SetPrimaryDomain(ctx context.Context, a site.Actor, siteID, domainID string) error {
+	if f.setPrimaryFn == nil {
+		return errors.New("SetPrimaryDomain not expected")
+	}
+	return f.setPrimaryFn(ctx, a, siteID, domainID)
 }
 
 var _ siteService = (*fakeSiteService)(nil)

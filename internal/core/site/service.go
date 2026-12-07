@@ -232,6 +232,50 @@ func (s *Service) Domains(ctx context.Context, actor Actor, siteID string) ([]Do
 	return s.store.Domains(ctx, si.ID)
 }
 
+// AddDomain adds a domain to a Site. The caller must have write access.
+func (s *Service) AddDomain(ctx context.Context, actor Actor, siteID string, hostname string) error {
+	si, err := s.Get(ctx, actor, siteID)
+	if err != nil {
+		return err
+	}
+	if !CanWrite(actor.Role(si.TeamID)) {
+		return ErrForbidden
+	}
+	hostname = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(hostname), "."))
+	if !validHostname(hostname) {
+		return fmt.Errorf("%w: bad hostname %q", ErrInvalidInput, hostname)
+	}
+	d := Domain{Hostname: hostname, IsPrimary: false, PathPrefix: "/", TLSMode: "acme-http"}
+	if err := s.store.AddDomain(ctx, si.ID, d); err != nil {
+		return err
+	}
+	return nil
+}
+
+// RemoveDomain removes a domain from a Site. The caller must have write access.
+func (s *Service) RemoveDomain(ctx context.Context, actor Actor, siteID, domainID string) error {
+	si, err := s.Get(ctx, actor, siteID)
+	if err != nil {
+		return err
+	}
+	if !CanWrite(actor.Role(si.TeamID)) {
+		return ErrForbidden
+	}
+	return s.store.RemoveDomain(ctx, si.ID, domainID)
+}
+
+// SetPrimaryDomain sets a domain as primary for a Site. The caller must have write access.
+func (s *Service) SetPrimaryDomain(ctx context.Context, actor Actor, siteID, domainID string) error {
+	si, err := s.Get(ctx, actor, siteID)
+	if err != nil {
+		return err
+	}
+	if !CanWrite(actor.Role(si.TeamID)) {
+		return ErrForbidden
+	}
+	return s.store.SetPrimaryDomain(ctx, si.ID, domainID)
+}
+
 func validateCreate(in CreateInput) error {
 	if in.TeamID == "" {
 		return fmt.Errorf("%w: team_id is required", ErrInvalidInput)
