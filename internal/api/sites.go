@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -283,6 +284,98 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleRollbackDeployment(w http.ResponseWriter, r *http.Request) {
 	// TODO: parse revision from path, call Rollback
 	writeError(w, http.StatusNotImplemented, "not_implemented", "rollback not yet implemented")
+}
+
+// ---- Logs and stats handlers --------------------------------------------
+
+func (s *Server) handleStreamLogs(w http.ResponseWriter, r *http.Request) {
+	tail := 200
+	if v := r.URL.Query().Get("tail"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, "invalid_request", "tail must be a non-negative integer")
+			return
+		}
+		tail = n
+	}
+	follow := true
+	if v := r.URL.Query().Get("follow"); v != "" {
+		follow = v == "true"
+	}
+	since := time.Time{}
+	if v := r.URL.Query().Get("since"); v != "" {
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			since = t
+		}
+	}
+	q := r.URL.Query().Get("q")
+
+	actor := actorFromRequest(r)
+	if _, err := s.sites.Get(r.Context(), actor, r.PathValue("siteId")); err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+
+	container := r.URL.Query().Get("container")
+	lines, err := s.obs.StreamLogs(r.Context(), r.PathValue("siteId"), container, follow, tail, since, q)
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	flusher, _ := w.(http.Flusher)
+	flusher.Flush()
+	for line := range lines {
+		evt := map[string]any{
+			"id":        line.ID,
+			"site_id":   line.SiteID,
+			"container": line.Container,
+			"at":        line.At.UTC().Format(time.RFC3339),
+			"stream":    line.Stream,
+			"line":      line.Line,
+		}
+		data, _ := json.Marshal(evt)
+		fmt.Fprintf(w, "data: %s\n\n", data)
+		flusher.Flush()
+	}
+}
+
+func (s *Server) handleGetStats(w http.ResponseWriter, r *http.Request) {
+	actor := actorFromRequest(r)
+	if _, err := s.sites.Get(r.Context(), actor, r.PathValue("siteId")); err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	container := r.URL.Query().Get("container")
+	since := time.Time{}
+	if v := r.URL.Query().Get("since"); v != "" {
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			since = t
+		}
+	}
+	samples, err := s.obs.StreamStats(r.Context(), r.PathValue("siteId"), container, since)
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	out := make([]map[string]any, 0)
+	for sample := range samples {
+		out = append(out, map[string]any{
+			"id":        sample.ID,
+			"site_id":   sample.SiteID,
+			"container": sample.Container,
+			"at":        sample.At.UTC().Format(time.RFC3339),
+			"cpu_milli": sample.CPUMilli,
+			"mem_bytes": sample.MemBytes,
+			"net_rx":    sample.NetRx,
+			"net_tx":    sample.NetTx,
+			"blk_r":     sample.BlkR,
+			"blk_w":     sample.BlkW,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"samples": out})
 }
 
 // ---- helpers --------------------------------------------------------------

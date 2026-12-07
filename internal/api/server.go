@@ -15,6 +15,7 @@ import (
 
 	"github.com/OWNER/deploypanel/internal/config"
 	"github.com/OWNER/deploypanel/internal/core/iam"
+	"github.com/OWNER/deploypanel/internal/obs"
 )
 
 // maxBodyBytes caps request bodies so a single client cannot exhaust memory.
@@ -42,6 +43,7 @@ type Server struct {
 	ping func(context.Context) error
 	// sites is nil until the Site service is wired, which keeps the routes off.
 	sites  siteService
+	obs    obsService
 	logger *slog.Logger
 }
 
@@ -65,6 +67,17 @@ func WithDBPing(fn func(context.Context) error) Option {
 // WithSites enables the /v1/sites routes on a Site service.
 func WithSites(svc siteService) Option {
 	return func(s *Server) { s.sites = svc }
+}
+
+// obsService is the observability surface for logs and stats.
+type obsService interface {
+	StreamLogs(ctx context.Context, siteID, container string, follow bool, tail int, since time.Time, q string) (<-chan obs.LogLine, error)
+	StreamStats(ctx context.Context, siteID, container string, since time.Time) (<-chan obs.StatsSample, error)
+}
+
+// WithObs enables log/stat streaming routes.
+func WithObs(svc obsService) Option {
+	return func(s *Server) { s.obs = svc }
 }
 
 // WithLogger sets the structured logger used for server-side errors.
@@ -111,6 +124,8 @@ func (s *Server) routes() {
 		s.mux.HandleFunc("GET /v1/sites/{siteId}/deployments", s.requireAuth(s.handleListDeployments))
 		s.mux.HandleFunc("POST /v1/sites/{siteId}/deployments", s.requireAuth(s.handleCreateDeployment))
 		s.mux.HandleFunc("POST /v1/sites/{siteId}/deployments/{revision}/rollback", s.requireAuth(s.handleRollbackDeployment))
+		s.mux.HandleFunc("GET /v1/sites/{siteId}/logs", s.requireAuth(s.handleStreamLogs))
+		s.mux.HandleFunc("GET /v1/sites/{siteId}/stats", s.requireAuth(s.handleGetStats))
 	}
 }
 

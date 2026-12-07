@@ -26,9 +26,10 @@ import (
 	"github.com/OWNER/deploypanel/internal/agent"
 	"github.com/OWNER/deploypanel/internal/deploy"
 	"github.com/OWNER/deploypanel/internal/module"
+	"github.com/OWNER/deploypanel/internal/obs"
+	"github.com/OWNER/deploypanel/internal/outbox"
 	"github.com/OWNER/deploypanel/internal/secrets"
 	"github.com/OWNER/deploypanel/internal/store"
-	"github.com/OWNER/deploypanel/internal/outbox"
 )
 
 var version = "0.0.0-dev"
@@ -123,10 +124,14 @@ func main() {
 	dispatcher := outbox.NewDispatcher(outbox.NewDBStore(db), agent.NewSigner())
 	deploySvc := deploy.NewService(deploy.NewDBStore(db), dispatcher)
 	siteSvc.WithDeploy(deploySvc)
+
+	// Observability: log and stats storage/retrieval.
+	obsSvc := obs.NewDBStore(db)
 	apiSrv := api.New(svc, &cfg,
 		api.WithVersion(version),
 		api.WithDBPing(db.PingContext),
 		api.WithSites(siteSvc),
+		api.WithObs(obsSvc),
 		api.WithLogger(logger),
 	)
 

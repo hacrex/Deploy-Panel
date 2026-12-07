@@ -55,12 +55,12 @@ Legend: `[ ]` open · `[x]` done · `P0` blocks usable product · `P1` v0.1 · `
 - [ ] Crash snapshots / incidents (`/v1/sites/{siteId}/incidents`)
 
 ### 8. Logs and stats
-- [ ] Log ingestion + streaming (`/v1/sites/{siteId}/logs`)
-- [ ] Metric ingestion + stats (`/v1/sites/{siteId}/stats`)
+- [x] Log ingestion + streaming (`/v1/sites/{siteId}/logs`)
+- [x] Stats storage/retrieval (`/v1/sites/{siteId}/stats`)
 - [ ] Crash snapshots / incidents (`/v1/sites/{siteId}/incidents`)
 
 ### 9. dpctl
-- [ ] `dpctl login`, `sites list|create|delete`, `deploy <site>`, `logs <site>`
+- [x] `dpctl login`, `sites list|create|delete`, `deploy <site>`, `logs <site>`
 - [ ] `dpctl backup`, `import` (stubs OK for MVP)
 
 ### 10. End-to-end smoke test
