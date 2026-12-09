@@ -387,16 +387,16 @@ func TestClientIPTrustsConfiguredProxy(t *testing.T) {
 // ---- Site route tests -----------------------------------------------------
 
 type fakeSiteService struct {
-	createFn  func(context.Context, site.Actor, site.CreateInput) (*site.Site, error)
-	getFn     func(context.Context, site.Actor, string) (*site.Site, error)
-	listFn    func(context.Context, site.Actor, site.ListFilter) ([]site.Site, error)
-	updateFn  func(context.Context, site.Actor, string, site.UpdateInput) (*site.Site, error)
-	deleteFn  func(context.Context, site.Actor, string) error
-	domainsFn func(context.Context, site.Actor, string) ([]site.Domain, error)
-	addDomainFn     func(context.Context, site.Actor, string, string) error
-	removeDomainFn  func(context.Context, site.Actor, string, string) error
-	setPrimaryFn    func(context.Context, site.Actor, string, string) error
-	listDeploymentsFn func(context.Context, site.Actor, string, int, string) ([]deploy.Deployment, error)
+	createFn           func(context.Context, site.Actor, site.CreateInput) (*site.Site, error)
+	getFn              func(context.Context, site.Actor, string) (*site.Site, error)
+	listFn             func(context.Context, site.Actor, site.ListFilter) ([]site.Site, error)
+	updateFn           func(context.Context, site.Actor, string, site.UpdateInput) (*site.Site, error)
+	deleteFn           func(context.Context, site.Actor, string) error
+	domainsFn          func(context.Context, site.Actor, string) ([]site.Domain, error)
+	addDomainFn        func(context.Context, site.Actor, string, string) error
+	removeDomainFn     func(context.Context, site.Actor, string, string) error
+	setPrimaryFn       func(context.Context, site.Actor, string, string) error
+	listDeploymentsFn  func(context.Context, site.Actor, string, int, string) ([]deploy.Deployment, error)
 	createDeploymentFn func(context.Context, site.Actor, string, deploy.CreateRequest) (*deploy.Deployment, error)
 }
 

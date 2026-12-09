@@ -61,9 +61,9 @@ func (s *service) Enroll(ctx context.Context, req *agentproto.EnrollRequest) (*a
 		}
 	}
 	return &agentproto.EnrollResponse{
-		NodeID:            node.ID,
-		ClientCertPem:     []byte(certPEM),
-		JobSigningPubkey:  s.signer.PublicKey(),
+		NodeID:           node.ID,
+		ClientCertPem:    []byte(certPEM),
+		JobSigningPubkey: s.signer.PublicKey(),
 	}, nil
 }
 
@@ -176,12 +176,12 @@ func (c *client) Enroll(ctx context.Context, token, nodeName, csrPEM string, inf
 		NodeName: nodeName,
 		CsrPem:   []byte(csrPEM),
 		Info: &agentproto.NodeInfo{
-			Arch:       info.Arch,
-			Cpumilli:   info.CPUMilli,
-			Memmb:      info.MemMB,
-			Diskmb:     info.DiskMB,
-			Agentver:   info.AgentVer,
-			Dockerver:  info.DockerVer,
+			Arch:      info.Arch,
+			Cpumilli:  info.CPUMilli,
+			Memmb:     info.MemMB,
+			Diskmb:    info.DiskMB,
+			Agentver:  info.AgentVer,
+			Dockerver: info.DockerVer,
 		},
 	}
 	var resp agentproto.EnrollResponse

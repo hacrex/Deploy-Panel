@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/id"
 	"github.com/OWNER/deploypanel/internal/agent"
+	"github.com/OWNER/deploypanel/internal/id"
 )
 
 // Event is a durable event published to the outbox.
@@ -34,7 +34,7 @@ type Store interface {
 	PendingEvents(ctx context.Context, limit int) ([]Event, error)
 	MarkEventDelivered(ctx context.Context, id string) error
 
-	 // Deliveries
+	// Deliveries
 	InsertDelivery(ctx context.Context, eventID, handler, status string, nextAttempt time.Time) error
 	DueDeliveries(ctx context.Context, limit int) ([]Delivery, error)
 	UpdateDelivery(ctx context.Context, d *Delivery) error
@@ -47,26 +47,26 @@ type Store interface {
 
 // Delivery tracks delivery of an event to a handler.
 type Delivery struct {
-	EventID      string
-	Handler      string
-	Status       string // pending, delivered, failed, dead
-	Attempts     int
-	NextAttempt  time.Time
-	LastError    string
-	DeliveredAt  *time.Time
+	EventID     string
+	Handler     string
+	Status      string // pending, delivered, failed, dead
+	Attempts    int
+	NextAttempt time.Time
+	LastError   string
+	DeliveredAt *time.Time
 }
 
 // Job represents a job dispatched to an agent.
 type Job struct {
-	ID            string
-	Type          string
-	SiteID        string
-	Revision      int64
-	Payload       map[string]any
-	Status        string // queued, sent, acked, running, succeeded, failed, expired, cancelled
-	ExpiresAt     time.Time
+	ID             string
+	Type           string
+	SiteID         string
+	Revision       int64
+	Payload        map[string]any
+	Status         string // queued, sent, acked, running, succeeded, failed, expired, cancelled
+	ExpiresAt      time.Time
 	IdempotencyKey string
-	CreatedAt     time.Time
+	CreatedAt      time.Time
 }
 
 // DBStore implements Store over *sql.DB.
@@ -256,7 +256,7 @@ func (p *Publisher) Publish(ctx context.Context, topic, aggregateType, aggregate
 
 // Dispatcher creates jobs and tracks their status.
 type Dispatcher struct {
-	store Store
+	store  Store
 	signer *agent.Signer
 }
 
@@ -268,12 +268,12 @@ func NewDispatcher(store Store, signer *agent.Signer) *Dispatcher {
 // an agent to pick up via the Connect stream.
 func (d *Dispatcher) Dispatch(ctx context.Context, jobType, siteID string, revision int64, payload map[string]any, idempotencyKey string, expiresAt time.Time) (string, error) {
 	j := &Job{
-		Type:            jobType,
-		SiteID:          siteID,
-		Revision:        revision,
-		Payload:         payload,
-		IdempotencyKey:  idempotencyKey,
-		ExpiresAt:       expiresAt,
+		Type:           jobType,
+		SiteID:         siteID,
+		Revision:       revision,
+		Payload:        payload,
+		IdempotencyKey: idempotencyKey,
+		ExpiresAt:      expiresAt,
 	}
 	if err := d.store.InsertJob(ctx, j); err != nil {
 		return "", err
@@ -301,10 +301,10 @@ type Allowlist map[string]bool
 
 func DefaultAllowlist() Allowlist {
 	return Allowlist{
-		"site.apply":   true,
-		"site.remove":  true,
-		"site.exec":    true,
-		"proxy.sync":   true,
+		"site.apply":  true,
+		"site.remove": true,
+		"site.exec":   true,
+		"proxy.sync":  true,
 	}
 }
 

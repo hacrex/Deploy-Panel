@@ -273,10 +273,10 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{
-		"id":        d.ID,
-		"site_id":   d.SiteID,
-		"revision":  d.Revision,
-		"status":    d.Status,
+		"id":         d.ID,
+		"site_id":    d.SiteID,
+		"revision":   d.Revision,
+		"status":     d.Status,
 		"created_at": d.CreatedAt.UTC().Format(time.RFC3339),
 	})
 }

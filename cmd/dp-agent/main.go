@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"flag"
 	"fmt"
@@ -27,6 +28,8 @@ import (
 
 	"github.com/OWNER/deploypanel/internal/agent"
 	agentproto "github.com/OWNER/deploypanel/internal/agent/proto"
+
+	rtruntime "github.com/OWNER/deploypanel/internal/runtime"
 )
 
 var version = "0.0.0-dev"
@@ -54,8 +57,13 @@ func main() {
 
 	log.Printf("dp-agent %s: enrolling at %s as %q", version, *server, *nodeName)
 
+	driver, err := rtruntime.NewDockerDriver()
+	if err != nil {
+		log.Fatalf("docker driver: %v", err)
+	}
+
 	for {
-		if err := runOnce(ctx, *server, *token, *nodeName); err != nil {
+		if err := runOnce(ctx, *server, *token, *nodeName, driver); err != nil {
 			if err == context.Canceled || err == context.DeadlineExceeded {
 				return
 			}
@@ -71,7 +79,7 @@ func main() {
 	}
 }
 
-func runOnce(ctx context.Context, server, token, nodeName string) error {
+func runOnce(ctx context.Context, server, token, nodeName string, driver *rtruntime.DockerDriver) error {
 	// Generate a local client cert for mTLS.
 	certPEM, keyPEM, err := generateSelfSignedCert(nodeName)
 	if err != nil {
@@ -94,12 +102,12 @@ func runOnce(ctx context.Context, server, token, nodeName string) error {
 
 	// Enroll: exchange one-time token for a node ID.
 	info := agent.NodeInfo{
-		Arch:       runtime.GOARCH,
-		CPUMilli:   0,
-		MemMB:      0,
-		DiskMB:     0,
-		AgentVer:   version,
-		DockerVer:  "",
+		Arch:      runtime.GOARCH,
+		CPUMilli:  0,
+		MemMB:     0,
+		DiskMB:    0,
+		AgentVer:  version,
+		DockerVer: "",
 	}
 	nodeID, _, pubKey, err := client.Enroll(ctx, token, nodeName, keyPEM, info)
 	if err != nil {
@@ -176,14 +184,57 @@ func runOnce(ctx context.Context, server, token, nodeName string) error {
 				return fmt.Errorf("send ack: %w", err)
 			}
 
-			// Execute (stub: report success; Docker driver lands in MVP item 2).
+			// Execute the job against the Docker driver and report the real result.
+			jobResult := &agentproto.JobResult{JobId: job.JobId}
+			switch job.Type {
+			case "site.apply":
+				jobResult.Ok, jobResult.Error = runApplyJob(ctx, driver, job)
+			case "site.remove":
+				jobResult.Ok, jobResult.Error = runRemoveJob(ctx, driver, job)
+			default:
+				jobResult.Ok = false
+				jobResult.Error = fmt.Sprintf("unknown job type %q", job.Type)
+			}
 			if err := stream.Send(&agentproto.AgentMessage{
-				JobResult: &agentproto.JobResult{JobId: job.JobId, Ok: true},
+				JobResult: jobResult,
 			}); err != nil {
 				return fmt.Errorf("send result: %w", err)
 			}
 		}
 	}
+
+}
+
+// runApplyJob parses a site.apply job payload and applies it via the Docker driver.
+func runApplyJob(ctx context.Context, driver *rtruntime.DockerDriver, job *agentproto.Job) (bool, string) {
+	var payload struct {
+		Image      string            `json:"image"`
+		SourceKind string            `json:"source_kind"`
+		SourceRef  string            `json:"source_ref"`
+		Env        map[string]string `json:"env,omitempty"`
+	}
+	if err := json.Unmarshal(job.PayloadJson, &payload); err != nil {
+		return false, fmt.Errorf("parse payload: %w", err).Error()
+	}
+
+	spec := rtruntime.SiteRuntimeSpec{
+		SiteID:   job.SiteId,
+		Revision: job.Revision,
+		Image:    payload.Image,
+		Env:      payload.Env,
+	}
+	if _, err := driver.Apply(ctx, spec); err != nil {
+		return false, fmt.Errorf("apply: %w", err).Error()
+	}
+	return true, ""
+}
+
+// runRemoveJob removes the site's container via the Docker driver.
+func runRemoveJob(ctx context.Context, driver *rtruntime.DockerDriver, job *agentproto.Job) (bool, string) {
+	if err := driver.Remove(ctx, job.SiteId); err != nil {
+		return false, fmt.Errorf("remove: %w", err).Error()
+	}
+	return true, ""
 }
 
 func tlsConfigFromPEM(certPEM, keyPEM string) (*tls.Config, error) {

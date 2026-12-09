@@ -48,9 +48,9 @@ var (
 // Service is the Site business logic: validation, authorization, state rules
 // and revision bumps. Persistence is delegated to a Store.
 type Service struct {
-	store    Store
-	secrets  *secrets.Service // nil means secret writes are rejected
-	deploy   *deploy.Service  // nil means deployments are rejected
+	store   Store
+	secrets *secrets.Service // nil means secret writes are rejected
+	deploy  *deploy.Service  // nil means deployments are rejected
 }
 
 func NewService(store Store) *Service { return &Service{store: store} }

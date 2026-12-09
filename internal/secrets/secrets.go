@@ -18,10 +18,10 @@ import (
 )
 
 const (
-	keyVersion   = "v1"
-	keyPrefix    = keyVersion + ":"
-	minKeyLen    = 32 // AES-256
-	nonceSize    = 12
+	keyVersion = "v1"
+	keyPrefix  = keyVersion + ":"
+	minKeyLen  = 32 // AES-256
+	nonceSize  = 12
 )
 
 // Service encrypts and decrypts secret values.
@@ -30,8 +30,8 @@ type Service struct {
 }
 
 var (
-	ErrNoKey        = errors.New("no secret key configured")
-	ErrInvalidKey   = errors.New("invalid secret key")
+	ErrNoKey         = errors.New("no secret key configured")
+	ErrInvalidKey    = errors.New("invalid secret key")
 	ErrInvalidCipher = errors.New("invalid ciphertext")
 )
 

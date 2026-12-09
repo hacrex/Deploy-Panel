@@ -82,7 +82,7 @@ func (d *DockerDriver) Remove(ctx context.Context, siteID string) error {
 	if _, err := exec.CommandContext(ctx, "docker", "inspect", "--type=container", name).CombinedOutput(); err != nil {
 		return nil // container doesn't exist
 	}
-	exec.CommandContext(ctx, "docker", "stop", name).Run()   // nolint:errcheck
+	exec.CommandContext(ctx, "docker", "stop", name).Run()      // nolint:errcheck
 	return exec.CommandContext(ctx, "docker", "rm", name).Run() // nolint:errcheck
 }
 
@@ -173,10 +173,10 @@ func (d *DockerDriver) Events(ctx context.Context) (<-chan RuntimeEvent, error) 
 			default:
 			}
 			var evt struct {
-				Type    string `json:"Type"`
-				Action  string `json:"Action"`
-				Actor   struct{ ID string } `json:"Actor"`
-				TimeNano int64  `json:"timeNano"`
+				Type     string              `json:"Type"`
+				Action   string              `json:"Action"`
+				Actor    struct{ ID string } `json:"Actor"`
+				TimeNano int64               `json:"timeNano"`
 			}
 			if err := dec.Decode(&evt); err != nil {
 				return

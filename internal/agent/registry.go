@@ -25,20 +25,20 @@ import (
 
 // Node represents an enrolled agent node.
 type Node struct {
-	ID          string
-	Name        string
-	Status      string // pending, online, offline, draining
-	PublicIP    string
-	Arch        string
-	CPUMilli    int64
-	MemMB       int64
-	DiskMB      int64
-	AgentVer    string
-	DockerVer   string
-	CertSerial  string
-	LastSeenAt  time.Time
-	Labels      map[string]string
-	CreatedAt   time.Time
+	ID         string
+	Name       string
+	Status     string // pending, online, offline, draining
+	PublicIP   string
+	Arch       string
+	CPUMilli   int64
+	MemMB      int64
+	DiskMB     int64
+	AgentVer   string
+	DockerVer  string
+	CertSerial string
+	LastSeenAt time.Time
+	Labels     map[string]string
+	CreatedAt  time.Time
 }
 
 // Store is the persistence port for the agent registry.
@@ -322,12 +322,12 @@ func canonicalJobMsg(jobID, jobType, siteID string, revision int64, payload []by
 
 // NodeInfo is the hardware/software info reported by an agent at enrollment.
 type NodeInfo struct {
-	Arch       string
-	CPUMilli   int64
-	MemMB      int64
-	DiskMB     int64
-	AgentVer   string
-	DockerVer  string
+	Arch      string
+	CPUMilli  int64
+	MemMB     int64
+	DiskMB    int64
+	AgentVer  string
+	DockerVer string
 }
 
 // ---- helpers --------------------------------------------------------------
@@ -342,11 +342,11 @@ func validEnrollmentToken(token string) bool {
 func issueCert(nodeName, csrPEM string) (string, error) {
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
-		Subject: pkix.Name{CommonName: nodeName},
-		NotBefore: time.Now().UTC(),
-		NotAfter:  time.Now().UTC().Add(24 * time.Hour),
-		KeyUsage:  x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		Subject:      pkix.Name{CommonName: nodeName},
+		NotBefore:    time.Now().UTC(),
+		NotAfter:     time.Now().UTC().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	}
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

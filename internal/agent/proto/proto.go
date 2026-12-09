@@ -17,10 +17,10 @@ type EnrollRequest struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	Token    string     `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
-	NodeName string     `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
-	CsrPem   []byte     `protobuf:"bytes,3,opt,name=csr_pem,json=csrPem,proto3" json:"csr_pem,omitempty"`
-	Info    *NodeInfo `protobuf:"bytes,4,opt,name=info,proto3" json:"info,omitempty"`
+	Token    string    `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	NodeName string    `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	CsrPem   []byte    `protobuf:"bytes,3,opt,name=csr_pem,json=csrPem,proto3" json:"csr_pem,omitempty"`
+	Info     *NodeInfo `protobuf:"bytes,4,opt,name=info,proto3" json:"info,omitempty"`
 }
 
 func (m *EnrollRequest) Reset()         { *m = EnrollRequest{} }
@@ -32,10 +32,10 @@ type EnrollResponse struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	NodeID            string `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	ClientCertPem     []byte `protobuf:"bytes,2,opt,name=client_cert_pem,json=clientCertPem,proto3" json:"client_cert_pem,omitempty"`
-	CaPem             []byte `protobuf:"bytes,3,opt,name=ca_pem,json=caPem,proto3" json:"ca_pem,omitempty"`
-	JobSigningPubkey  []byte `protobuf:"bytes,4,opt,name=job_signing_pubkey,json=jobSigningPubkey,proto3" json:"job_signing_pubkey,omitempty"`
+	NodeID           string `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	ClientCertPem    []byte `protobuf:"bytes,2,opt,name=client_cert_pem,json=clientCertPem,proto3" json:"client_cert_pem,omitempty"`
+	CaPem            []byte `protobuf:"bytes,3,opt,name=ca_pem,json=caPem,proto3" json:"ca_pem,omitempty"`
+	JobSigningPubkey []byte `protobuf:"bytes,4,opt,name=job_signing_pubkey,json=jobSigningPubkey,proto3" json:"job_signing_pubkey,omitempty"`
 }
 
 func (m *EnrollResponse) Reset()         { *m = EnrollResponse{} }
@@ -47,12 +47,12 @@ type NodeInfo struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	Arch       string `protobuf:"bytes,1,opt,name=arch,proto3" json:"arch,omitempty"`
-	Cpumilli   int64  `protobuf:"varint,2,opt,name=cpu_milli,json=cpuMilli,proto3" json:"cpu_milli,omitempty"`
-	Memmb      int64  `protobuf:"varint,3,opt,name=mem_mb,json=memMb,proto3" json:"mem_mb,omitempty"`
-	Diskmb     int64  `protobuf:"varint,4,opt,name=disk_mb,json=diskMb,proto3" json:"disk_mb,omitempty"`
-	Agentver   string `protobuf:"bytes,5,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
-	Dockerver  string `protobuf:"bytes,6,opt,name=docker_version,json=dockerVersion,proto3" json:"docker_version,omitempty"`
+	Arch      string `protobuf:"bytes,1,opt,name=arch,proto3" json:"arch,omitempty"`
+	Cpumilli  int64  `protobuf:"varint,2,opt,name=cpu_milli,json=cpuMilli,proto3" json:"cpu_milli,omitempty"`
+	Memmb     int64  `protobuf:"varint,3,opt,name=mem_mb,json=memMb,proto3" json:"mem_mb,omitempty"`
+	Diskmb    int64  `protobuf:"varint,4,opt,name=disk_mb,json=diskMb,proto3" json:"disk_mb,omitempty"`
+	Agentver  string `protobuf:"bytes,5,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
+	Dockerver string `protobuf:"bytes,6,opt,name=docker_version,json=dockerVersion,proto3" json:"docker_version,omitempty"`
 }
 
 func (m *NodeInfo) Reset()         { *m = NodeInfo{} }
@@ -67,13 +67,13 @@ type AgentMessage struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	Heartbeat *Heartbeat   `protobuf:"bytes,1,opt,name=heartbeat,proto3" json:"heartbeat,omitempty"`
-	JobAck    *JobAck      `protobuf:"bytes,2,opt,name=job_ack,json=jobAck,proto3" json:"job_ack,omitempty"`
-	JobResult *JobResult   `protobuf:"bytes,3,opt,name=job_result,json=jobResult,proto3" json:"job_result,omitempty"`
-	Event     *Event       `protobuf:"bytes,4,opt,name=event,proto3" json:"event,omitempty"`
-	Logs      *LogBatch    `protobuf:"bytes,5,opt,name=logs,proto3" json:"logs,omitempty"`
-	Stats     *StatsBatch  `protobuf:"bytes,6,opt,name=stats,proto3" json:"stats,omitempty"`
-	Incident  *Incident    `protobuf:"bytes,7,opt,name=incident,proto3" json:"incident,omitempty"`
+	Heartbeat *Heartbeat     `protobuf:"bytes,1,opt,name=heartbeat,proto3" json:"heartbeat,omitempty"`
+	JobAck    *JobAck        `protobuf:"bytes,2,opt,name=job_ack,json=jobAck,proto3" json:"job_ack,omitempty"`
+	JobResult *JobResult     `protobuf:"bytes,3,opt,name=job_result,json=jobResult,proto3" json:"job_result,omitempty"`
+	Event     *Event         `protobuf:"bytes,4,opt,name=event,proto3" json:"event,omitempty"`
+	Logs      *LogBatch      `protobuf:"bytes,5,opt,name=logs,proto3" json:"logs,omitempty"`
+	Stats     *StatsBatch    `protobuf:"bytes,6,opt,name=stats,proto3" json:"stats,omitempty"`
+	Incident  *Incident      `protobuf:"bytes,7,opt,name=incident,proto3" json:"incident,omitempty"`
 	Observed  *ObservedState `protobuf:"bytes,8,opt,name=observed,proto3" json:"observed,omitempty"`
 }
 
@@ -103,7 +103,7 @@ type Heartbeat struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	UnixMs int64    `protobuf:"varint,1,opt,name=unix_ms,json=unixMs,proto3" json:"unix_ms,omitempty"`
+	UnixMs int64     `protobuf:"varint,1,opt,name=unix_ms,json=unixMs,proto3" json:"unix_ms,omitempty"`
 	Info   *NodeInfo `protobuf:"bytes,2,opt,name=info,proto3" json:"info,omitempty"`
 }
 
@@ -128,9 +128,9 @@ type JobResult struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	JobId     string `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	Ok        bool   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
-	Error     string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	JobId      string `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Ok         bool   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
+	Error      string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
 	DetailJson []byte `protobuf:"bytes,4,opt,name=detail_json,json=detailJson,proto3" json:"detail_json,omitempty"`
 }
 
@@ -219,15 +219,15 @@ type Incident struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	SiteId      string     `protobuf:"bytes,1,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
-	Container   string     `protobuf:"bytes,2,opt,name=container,proto3" json:"container,omitempty"`
-	Kind        string     `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
-	ExitCode    int32      `protobuf:"varint,4,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
-	OomKilled   bool       `protobuf:"varint,5,opt,name=oom_killed,json=oomKilled,proto3" json:"oom_killed,omitempty"`
-	RestartCount int32     `protobuf:"varint,6,opt,name=restart_count,json=restartCount,proto3" json:"restart_count,omitempty"`
-	LastLogs    []*LogLine `protobuf:"bytes,7,rep,name=last_logs,json=lastLogs,proto3" json:"last_logs,omitempty"`
-	LastStats   []*StatsSample `protobuf:"bytes,8,rep,name=last_stats,json=lastStats,proto3" json:"last_stats,omitempty"`
-	UnixMs      int64      `protobuf:"varint,9,opt,name=unix_ms,json=unixMs,proto3" json:"unix_ms,omitempty"`
+	SiteId       string         `protobuf:"bytes,1,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
+	Container    string         `protobuf:"bytes,2,opt,name=container,proto3" json:"container,omitempty"`
+	Kind         string         `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	ExitCode     int32          `protobuf:"varint,4,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	OomKilled    bool           `protobuf:"varint,5,opt,name=oom_killed,json=oomKilled,proto3" json:"oom_killed,omitempty"`
+	RestartCount int32          `protobuf:"varint,6,opt,name=restart_count,json=restartCount,proto3" json:"restart_count,omitempty"`
+	LastLogs     []*LogLine     `protobuf:"bytes,7,rep,name=last_logs,json=lastLogs,proto3" json:"last_logs,omitempty"`
+	LastStats    []*StatsSample `protobuf:"bytes,8,rep,name=last_stats,json=lastStats,proto3" json:"last_stats,omitempty"`
+	UnixMs       int64          `protobuf:"varint,9,opt,name=unix_ms,json=unixMs,proto3" json:"unix_ms,omitempty"`
 }
 
 func (m *Incident) Reset()         { *m = Incident{} }

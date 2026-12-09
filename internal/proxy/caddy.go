@@ -72,13 +72,13 @@ type caddyHTTPApp struct {
 }
 
 type caddyServer struct {
-	Listen  []string      `json:"listen,omitempty"`
-	Routes  []caddyRoute  `json:"routes,omitempty"`
+	Listen []string     `json:"listen,omitempty"`
+	Routes []caddyRoute `json:"routes,omitempty"`
 }
 
 type caddyRoute struct {
-	Match  []caddyMatch     `json:"match,omitempty"`
-	Handle []caddyHandler   `json:"handle,omitempty"`
+	Match  []caddyMatch   `json:"match,omitempty"`
+	Handle []caddyHandler `json:"handle,omitempty"`
 }
 
 type caddyMatch struct {
@@ -87,13 +87,13 @@ type caddyMatch struct {
 }
 
 type caddyHandler struct {
-	Handler     string          `json:"handler"`
-	Routes      []caddyRoute    `json:"routes,omitempty"`
-	Upstreams   []caddyUpstream `json:"upstreams,omitempty"`
-	Root        string          `json:"root,omitempty"`
-	StatusCode  int             `json:"status_code,omitempty"`
-	To          string          `json:"to,omitempty"`
-	Headers     map[string]string `json:"headers,omitempty"`
+	Handler    string            `json:"handler"`
+	Routes     []caddyRoute      `json:"routes,omitempty"`
+	Upstreams  []caddyUpstream   `json:"upstreams,omitempty"`
+	Root       string            `json:"root,omitempty"`
+	StatusCode int               `json:"status_code,omitempty"`
+	To         string            `json:"to,omitempty"`
+	Headers    map[string]string `json:"headers,omitempty"`
 }
 
 type caddyUpstream struct {
@@ -116,9 +116,9 @@ func buildCaddyConfig(routes []Route) (json.RawMessage, error) {
 		if r.RedirectTo != "" {
 			route.Handle = []caddyHandler{
 				{
-					Handler:   "redirect",
+					Handler:    "redirect",
 					StatusCode: 302,
-					To:        r.RedirectTo,
+					To:         r.RedirectTo,
 				},
 			}
 		} else if r.Static != nil {
@@ -132,9 +132,9 @@ func buildCaddyConfig(routes []Route) (json.RawMessage, error) {
 			upstreams := []caddyUpstream{{Dial: r.Upstream}}
 			route.Handle = []caddyHandler{
 				{
-					Handler:    "reverse_proxy",
-					Upstreams:  upstreams,
-					Headers:    r.Headers,
+					Handler:   "reverse_proxy",
+					Upstreams: upstreams,
+					Headers:   r.Headers,
 				},
 			}
 		}
@@ -144,8 +144,8 @@ func buildCaddyConfig(routes []Route) (json.RawMessage, error) {
 	httpApp := caddyHTTPApp{
 		Servers: map[string]caddyServer{
 			"srv0": {
-				Listen:  []string{":80", ":443"},
-				Routes:  serverRoutes,
+				Listen: []string{":80", ":443"},
+				Routes: serverRoutes,
 			},
 		},
 	}
