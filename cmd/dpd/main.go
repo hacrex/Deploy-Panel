@@ -18,6 +18,17 @@ import (
 	"syscall"
 	"time"
 
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
+	"net"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+
 	"github.com/OWNER/deploypanel/internal/agent"
 	"github.com/OWNER/deploypanel/internal/api"
 	"github.com/OWNER/deploypanel/internal/config"
@@ -153,9 +164,58 @@ func main() {
 	}()
 
 	logger.Info("dpd listening", "version", version, "listen", cfg.Listen)
+
+	// gRPC agent server: agents dial out over mTLS to enroll and receive jobs.
+	// For MVP we use a self-signed server cert; agents connect with
+	// InsecureSkipVerify (cert pinning lands post-v0.1).
+	agentSrv := agent.NewService(agent.NewRegistry(agent.NewDBStore(db)), agent.NewSigner())
+	grpcSrv := grpc.NewServer(
+		grpc.Creds(credentials.NewServerTLSFromCert(&tls.Certificate{
+			Certificate: [][]byte{mustServerCert()},
+		})),
+	)
+	agent.RegisterService(grpcSrv, agentSrv)
+
+	agentLis, err := net.Listen("tcp", cfg.AgentListen)
+	if err != nil {
+		log.Fatalf("agent listener: %v", err)
+	}
+	go func() {
+		<-ctx.Done()
+		grpcSrv.Stop()
+	}()
+	go func() {
+		logger.Info("dpd agent gRPC listening", "listen", cfg.AgentListen)
+		if err := grpcSrv.Serve(agentLis); err != nil {
+			log.Printf("agent gRPC server stopped: %v", err)
+		}
+	}()
+
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+// mustServerCert returns a self-signed TLS certificate for the agent gRPC
+// listener. In production this is replaced with a proper CA-signed cert.
+func mustServerCert() []byte {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		log.Fatalf("generate server key: %v", err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()),
+		Subject:      pkix.Name{CommonName: "deploypanel-agent-grpc"},
+		NotBefore:    time.Now().UTC(),
+		NotAfter:     time.Now().UTC().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, priv.Public(), priv)
+	if err != nil {
+		log.Fatalf("create server cert: %v", err)
+	}
+	return der
 }
 
 // runAdmin implements `dpd admin create`: bootstrap the first owner without
