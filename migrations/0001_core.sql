@@ -81,6 +81,7 @@ CREATE TABLE nodes (
     mem_mb        INTEGER,
     disk_mb       INTEGER,
     agent_version TEXT,
+    docker_version TEXT,
     cert_serial   TEXT,
     last_seen_at  TEXT,
     labels        TEXT NOT NULL DEFAULT '{}',        -- JSON

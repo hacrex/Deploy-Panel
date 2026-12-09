@@ -33,14 +33,14 @@ func openTestDB(t *testing.T) *sql.DB {
 // delete filtering.
 func TestDBStoreLifecycle(t *testing.T) {
 	db := openTestDB(t)
-	_, team, err := iam.New(iam.NewDBStore(db), 5, 0).Bootstrap(
+	user, team, err := iam.New(iam.NewDBStore(db), 5, 0).Bootstrap(
 		context.Background(), "Acme", "owner@example.com", "longpassword")
 	if err != nil {
 		t.Fatal(err)
 	}
 	svc := NewService(NewDBStore(db))
 	ctx := context.Background()
-	actor := Actor{UserID: "u1", Roles: map[string]string{team.ID: "owner"}}
+	actor := Actor{UserID: user.ID, Roles: map[string]string{team.ID: "owner"}}
 
 	si, err := svc.Create(ctx, actor, CreateInput{
 		TeamID: team.ID, Slug: "app", Name: "App", Type: TypeContainer,

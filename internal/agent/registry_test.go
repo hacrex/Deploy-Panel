@@ -47,7 +47,7 @@ func TestRegistryEnrollAndGetNode(t *testing.T) {
 		t.Fatalf("enroll returned incomplete: %+v, cert=%q", node, certPEM)
 	}
 	if len(signer.PublicKey()) != ed25519.PublicKeySize {
-		t.Errorf("signer pubkey len = %d, want %d", len(signer.PublicKey()), ed25519PublicKeySize)
+		t.Errorf("signer pubkey len = %d, want %d", len(signer.PublicKey()), ed25519.PublicKeySize)
 	}
 
 	got, err := reg.GetNode(ctx, node.ID)

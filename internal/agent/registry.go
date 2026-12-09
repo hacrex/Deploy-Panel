@@ -291,10 +291,7 @@ func (s *Signer) PublicKey() []byte {
 // SignJob signs a job's canonical payload and returns the signature.
 func (s *Signer) SignJob(jobID, jobType, siteID string, revision int64, payload []byte, expiresUnixMS int64) ([]byte, error) {
 	msg := canonicalJobMsg(jobID, jobType, siteID, revision, payload, expiresUnixMS)
-	sig, err := s.priv.Sign(nil, msg, nil)
-	if err != nil {
-		return nil, err
-	}
+	sig := ed25519.Sign(s.priv, msg)
 	return sig, nil
 }
 
