@@ -168,7 +168,8 @@ func main() {
 	// gRPC agent server: agents dial out over mTLS to enroll and receive jobs.
 	// For MVP we use a self-signed server cert; agents connect with
 	// InsecureSkipVerify (cert pinning lands post-v0.1).
-	agentSrv := agent.NewService(agent.NewRegistry(agent.NewDBStore(db)), agent.NewSigner())
+	agentRegistry := agent.NewRegistry(agent.NewDBStore(db))
+	agentSrv := agent.NewService(agentRegistry, obsSvc, db, agent.NewSigner())
 	grpcSrv := grpc.NewServer(
 		grpc.Creds(credentials.NewServerTLSFromCert(&tls.Certificate{
 			Certificate: [][]byte{mustServerCert()},

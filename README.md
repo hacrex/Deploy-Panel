@@ -6,7 +6,8 @@ A lightweight, self-hosted web panel that runs everything as a **Site**: contain
 
 Status: early scaffold. Config, migrations, IAM (login, sessions, rate limiting, owner
 bootstrap), the Site domain model with store/service, and `/v1/sites` CRUD are implemented.
-The agent, Docker and Caddy drivers, deployments, logs and the UI are not.
+The agent (enrollment, mTLS stream, job execution), the Docker and Caddy drivers, deployments,
+encrypted secrets, and the logs API are implemented. The web UI is not.
 
 ## Read in this order
 
@@ -51,13 +52,17 @@ docs/               PRD, architecture, data model, modules, config, roadmap, bra
 
 ```
 make ci            # gofmt, vet, tests, schema check, API check
-make build         # bin/dpd (needs CGO and a C compiler), bin/dp-agent, bin/dpctl
+make build         # bin/dpd, bin/dp-agent, bin/dpctl (dpd needs CGO and a C compiler)
 DP_DB_PATH=/tmp/dpd.db ./bin/dpd    # GET http://127.0.0.1:8080/healthz
+./bin/dpctl login   # then: sites list|create|delete, deploy <site>, logs <site>
 ```
 
 Settings are `DP_*` environment variables, see [docs/CONFIG.md](docs/CONFIG.md). `dpd` refuses to listen on a non-loopback address unless you opt in.
 
-Requires Go 1.24, a C compiler (SQLite driver), and Python 3 with PyYAML for the checks. Replace `github.com/OWNER/deploypanel` in `go.mod` and the proto `go_package` once the repo location is chosen.
+Requires Go 1.24, a C compiler (SQLite driver), and Python 3 with PyYAML for the checks.
+Module path is `github.com/hacrex/Deploy-Panel` (go.mod and proto `go_package`).
+
+The UI (`web/`) is a placeholder and not yet implemented; use `dpctl` or the REST API.
 
 ## Open decisions
 

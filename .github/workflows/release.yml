@@ -1,7 +1,13 @@
 name: release
 
-# Not run yet. Review before the first tag: it publishes binaries, checksums,
-# an SBOM and keyless signatures to a GitHub release.
+# PRD F-X4 (v0.1): signed release artifacts and SBOM. Runs on every pushed tag v*.
+# Builds dpd/dp-agent/dpctl for linux amd64 + arm64, writes SHA256SUMS, generates an
+# SPDX SBOM (syft via anchore/sbom-action), signs each binary, the checksums file and
+# the SBOM with cosign keyless (Sigstore OIDC), builds/pushes signed ghcr.io container
+# images with per-image SBOMs, and publishes everything to the GitHub release.
+#
+# Not yet run on GitHub. Configure the items in docs/RELEASE_SIGNING.md before the
+# first tag; do not run the first release without those secrets reviewed.
 
 on:
   push:
@@ -9,7 +15,8 @@ on:
 
 permissions:
   contents: write
-  id-token: write   # keyless signing with Sigstore
+  id-token: write   # keyless signing with Sigstore (OIDC)
+  packages: write   # push container images to ghcr.io
 
 jobs:
   build:
@@ -41,6 +48,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: dist-*
@@ -48,14 +56,62 @@ jobs:
           path: dist
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS
-      - uses: anchore/sbom-action@v0
+      - name: SBOM (binaries)
+        uses: anchore/sbom-action@v0
         with:
           path: dist
           format: spdx-json
           output-file: dist/sbom.spdx.json
       - uses: sigstore/cosign-installer@v3
-      - name: Sign
-        run: cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
+      - name: Sign binaries, checksums and SBOM
+        run: |
+          cd dist
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+          cosign sign-blob --yes --bundle sbom.spdx.json.sigstore.json sbom.spdx.json
+          for b in dpd_linux_amd64 dpd_linux_arm64 dp-agent_linux_amd64 dp-agent_linux_arm64 dpctl_linux_amd64 dpctl_linux_arm64; do
+            cosign sign-blob --yes --bundle "$b.sigstore.json" "$b"
+          done
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and push dpd image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile.dpd
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/deploypanel/dpd:${{ github.ref_name }}
+          build-args: VERSION=${{ github.ref_name }}
+      - name: Build and push dp-agent image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile.dp-agent
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/deploypanel/dp-agent:${{ github.ref_name }}
+          build-args: VERSION=${{ github.ref_name }}
+      - name: SBOM (dpd image)
+        uses: anchore/sbom-action@v0
+        with:
+          image: ghcr.io/${{ github.repository_owner }}/deploypanel/dpd:${{ github.ref_name }}
+          format: spdx-json
+          output-file: dist/sbom-image-dpd.spdx.json
+      - uses: anchore/sbom-action@v0
+        with:
+          image: ghcr.io/${{ github.repository_owner }}/deploypanel/dp-agent:${{ github.ref_name }}
+          format: spdx-json
+          output-file: dist/sbom-image-dp-agent.spdx.json
+      - name: Sign container images
+        run: |
+          cosign sign --yes ghcr.io/${{ github.repository_owner }}/deploypanel/dpd:${{ github.ref_name }}
+          cosign sign --yes ghcr.io/${{ github.repository_owner }}/deploypanel/dp-agent:${{ github.ref_name }}
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}

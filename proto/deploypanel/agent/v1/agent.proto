@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package deploypanel.agent.v1;
 
-option go_package = "github.com/OWNER/deploypanel/gen/deploypanel/agent/v1;agentv1";
+option go_package = "github.com/hacrex/Deploy-Panel/gen/deploypanel/agent/v1;agentv1";
 
 // The agent is always the client. The control plane never dials a node.
 service AgentService {

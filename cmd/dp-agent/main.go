@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -18,8 +19,11 @@ import (
 	"log"
 	"math/big"
 	"os"
+	"os/exec"
 	"os/signal"
 	"runtime"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -143,6 +147,344 @@ func runOnce(ctx context.Context, server, token, nodeName string, driver *rtrunt
 					log.Printf("dp-agent: heartbeat send failed: %v", err)
 					return
 				}
+			}
+		}
+	}()
+
+	// ---- Telemetry goroutines -------------------------------------------
+	// Logs, stats and incidents stream back over the same Connect stream,
+	// keyed by site. Site containers are docker containers named
+	// dpd-site-<siteID>; they are discovered initially and re-discovered
+	// periodically so newly applied sites are picked up without a restart.
+	teleCtx, teleCancel := context.WithCancel(ctx)
+	defer teleCancel()
+
+	type teleContainer struct {
+		siteID string
+		name   string // docker container name, e.g. dpd-site-<siteID>
+	}
+	type telemetry struct {
+		mu    sync.Mutex
+		sites map[string]teleContainer // siteID -> container
+		logs  map[string][]*agentproto.LogLine
+		stats map[string][]*agentproto.StatsSample
+	}
+	tel := &telemetry{
+		sites: make(map[string]teleContainer),
+		logs:  make(map[string][]*agentproto.LogLine),
+		stats: make(map[string][]*agentproto.StatsSample),
+	}
+
+	// discoverSiteContainers registers all running dpd-site-* containers.
+	discoverSiteContainers := func() {
+		out, err := exec.CommandContext(teleCtx, "docker", "ps",
+			"--filter", "name=dpd-site-",
+			"--format", "{{.ID}} {{.Names}}").Output()
+		if err != nil {
+			log.Printf("dp-agent: container discovery: %v", err)
+			return
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			parts := strings.Fields(line)
+			if len(parts) < 2 {
+				continue
+			}
+			_, cname := parts[0], parts[1]
+			if !strings.HasPrefix(cname, "dpd-site-") {
+				continue
+			}
+			siteID := strings.TrimPrefix(cname, "dpd-site-")
+			tel.mu.Lock()
+			tel.sites[siteID] = teleContainer{siteID: siteID, name: cname}
+			tel.mu.Unlock()
+		}
+	}
+	discoverSiteContainers()
+
+	containerName := func(siteID string) string {
+		tel.mu.Lock()
+		defer tel.mu.Unlock()
+		if c, ok := tel.sites[siteID]; ok {
+			return c.name
+		}
+		return ""
+	}
+
+	snapshot := func() []teleContainer {
+		tel.mu.Lock()
+		defer tel.mu.Unlock()
+		out := make([]teleContainer, 0, len(tel.sites))
+		for _, c := range tel.sites {
+			out = append(out, c)
+		}
+		return out
+	}
+
+	takeSnapshotLogs := func(siteID string) []*agentproto.LogLine {
+		tel.mu.Lock()
+		defer tel.mu.Unlock()
+		lines := tel.logs[siteID]
+		out := make([]*agentproto.LogLine, len(lines))
+		copy(out, lines)
+		return out
+	}
+	takeSnapshotStats := func(siteID string) []*agentproto.StatsSample {
+		tel.mu.Lock()
+		defer tel.mu.Unlock()
+		samples := tel.stats[siteID]
+		out := make([]*agentproto.StatsSample, len(samples))
+		copy(out, samples)
+		return out
+	}
+
+	// inspectContainerState reads exit code, OOM-killed and restart count for
+	// a container via docker inspect (best-effort; zero values on failure).
+	inspectContainerState := func(ctx context.Context, name string) (int32, bool, int32) {
+		out, err := exec.CommandContext(ctx, "docker", "inspect",
+			"--format", "{{.State.ExitCode}}|{{.State.OomKilled}}|{{.State.RestartCount}}", name).Output()
+		if err != nil {
+			return 0, false, 0
+		}
+		parts := strings.Split(strings.TrimSpace(string(out)), "|")
+		exitCode := int32(0)
+		if len(parts) > 0 {
+			fmt.Sscanf(parts[0], "%d", &exitCode)
+		}
+		oomKilled := len(parts) > 1 && strings.EqualFold(strings.TrimSpace(parts[1]), "true")
+		restartCount := int32(0)
+		if len(parts) > 2 {
+			fmt.Sscanf(parts[2], "%d", &restartCount)
+		}
+		return exitCode, oomKilled, restartCount
+	}
+
+	// (1) Logs: tail existing lines then follow new lines via docker logs
+	// --follow, and send LogBatch messages every ~2s.
+	go func() {
+		type logLine struct {
+			siteID string
+			stream string
+			line   string
+		}
+		logChan := make(chan logLine, 1024)
+
+		startLogTail := func(c teleContainer) {
+			rc, err := driver.Logs(teleCtx, c.siteID, rtruntime.LogOptions{Follow: true, Tail: 50})
+			if err != nil {
+				log.Printf("dp-agent: logs tail %s: %v", c.name, err)
+				return
+			}
+			go func() {
+				defer rc.Close()
+				sc := bufio.NewScanner(rc)
+				sc.Buffer(make([]byte, 1024*1024), 1024*1024)
+				for sc.Scan() {
+					line := sc.Text()
+					select {
+					case logChan <- logLine{c.siteID, "stdout", line}:
+					case <-teleCtx.Done():
+						return
+					}
+				}
+			}()
+		}
+
+		tailed := make(map[string]bool)
+		startTailing := func() {
+			for _, c := range snapshot() {
+				if !tailed[c.siteID] {
+					tailed[c.siteID] = true
+					startLogTail(c)
+				}
+			}
+		}
+		startTailing()
+
+		discoveryTick := time.NewTicker(10 * time.Second)
+		defer discoveryTick.Stop()
+		flushTick := time.NewTicker(2 * time.Second)
+		defer flushTick.Stop()
+
+		pending := make(map[string][]*agentproto.LogLine) // siteID -> lines awaiting flush
+		flush := func() error {
+			for siteID, lines := range pending {
+				if len(lines) == 0 {
+					continue
+				}
+				if err := stream.Send(&agentproto.AgentMessage{
+					Logs: &agentproto.LogBatch{
+						SiteId:    siteID,
+						Container: containerName(siteID),
+						Lines:     lines,
+					},
+				}); err != nil {
+					return err
+				}
+			}
+			pending = make(map[string][]*agentproto.LogLine)
+			return nil
+		}
+
+		for {
+			select {
+			case <-teleCtx.Done():
+				_ = flush()
+				return
+			case <-discoveryTick.C:
+				discoverSiteContainers()
+				startTailing()
+			case <-flushTick.C:
+				if err := flush(); err != nil {
+					log.Printf("dp-agent: log batch send failed: %v", err)
+					return
+				}
+			case ll := <-logChan:
+				line := &agentproto.LogLine{
+					UnixNs: time.Now().UnixNano(),
+					Stream: ll.stream,
+					Line:   ll.line,
+				}
+				tel.mu.Lock()
+				tel.logs[ll.siteID] = append(tel.logs[ll.siteID], line)
+				if n := len(tel.logs[ll.siteID]); n > 200 {
+					tel.logs[ll.siteID] = tel.logs[ll.siteID][n-200:]
+				}
+				tel.mu.Unlock()
+				pending[ll.siteID] = append(pending[ll.siteID], line)
+			}
+		}
+	}()
+
+	// (2) Stats: sample each site container via docker stats every ~5s.
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-teleCtx.Done():
+				return
+			case <-ticker.C:
+				for _, c := range snapshot() {
+					samples, err := driver.Stats(teleCtx, c.siteID)
+					if err != nil {
+						log.Printf("dp-agent: stats %s: %v", c.name, err)
+						continue
+					}
+					var protoSamples []*agentproto.StatsSample
+					for s := range samples {
+						ps := &agentproto.StatsSample{
+							UnixS:    s.At.Unix(),
+							CpuMilli: s.CPUMilli,
+							MemBytes: s.MemBytes,
+							NetRx:    s.NetRx,
+							NetTx:    s.NetTx,
+							BlkR:     s.BlkR,
+							BlkW:     s.BlkW,
+						}
+						protoSamples = append(protoSamples, ps)
+						tel.mu.Lock()
+						tel.stats[c.siteID] = append(tel.stats[c.siteID], ps)
+						if n := len(tel.stats[c.siteID]); n > 100 {
+							tel.stats[c.siteID] = tel.stats[c.siteID][n-100:]
+						}
+						tel.mu.Unlock()
+					}
+					if len(protoSamples) == 0 {
+						continue
+					}
+					if err := stream.Send(&agentproto.AgentMessage{
+						Stats: &agentproto.StatsBatch{
+							SiteId:    c.siteID,
+							Container: c.name,
+							Samples:   protoSamples,
+						},
+					}); err != nil {
+						log.Printf("dp-agent: stats batch send failed: %v", err)
+						return
+					}
+				}
+			}
+		}
+	}()
+
+	// (3) Events: detect container die/oom/restart via docker events and emit
+	// Incident messages carrying the last log lines and stats for the site.
+	// Note: driver.Events collapses "stop" and "die" into a single "stop"
+	// kind, so docker events is read directly to keep the action distinct.
+	go func() {
+		cmd := exec.CommandContext(teleCtx, "docker", "events", "--format", "json")
+		reader, err := cmd.StdoutPipe()
+		if err != nil {
+			log.Printf("dp-agent: events pipe: %v", err)
+			return
+		}
+		if err := cmd.Start(); err != nil {
+			reader.Close()
+			log.Printf("dp-agent: events start: %v", err)
+			return
+		}
+		defer reader.Close()
+		dec := json.NewDecoder(reader)
+		for {
+			select {
+			case <-teleCtx.Done():
+				return
+			default:
+			}
+			var evt struct {
+				Type     string `json:"Type"`
+				Action   string `json:"Action"`
+				TimeNano int64  `json:"timeNano"`
+				Actor    struct {
+					ID         string            `json:"ID"`
+					Attributes map[string]string `json:"Attributes"`
+				} `json:"Actor"`
+			}
+			if err := dec.Decode(&evt); err != nil {
+				return
+			}
+			if evt.Type != "container" {
+				continue
+			}
+			cname, ok := evt.Actor.Attributes["name"]
+			if !ok || !strings.HasPrefix(cname, "dpd-site-") {
+				continue
+			}
+			siteID := strings.TrimPrefix(cname, "dpd-site-")
+
+			tel.mu.Lock()
+			switch evt.Action {
+			case "start":
+				tel.sites[siteID] = teleContainer{siteID: siteID, name: cname}
+			case "stop", "die":
+				delete(tel.sites, siteID)
+			}
+			tel.mu.Unlock()
+
+			if evt.Action != "die" && evt.Action != "oom" && evt.Action != "restart" {
+				continue
+			}
+
+			exitCode, oomKilled, restartCount := inspectContainerState(teleCtx, cname)
+			if err := stream.Send(&agentproto.AgentMessage{
+				Incident: &agentproto.Incident{
+					SiteId:       siteID,
+					Container:    cname,
+					Kind:         evt.Action,
+					ExitCode:     exitCode,
+					OomKilled:    oomKilled,
+					RestartCount: restartCount,
+					LastLogs:     takeSnapshotLogs(siteID),
+					LastStats:    takeSnapshotStats(siteID),
+					UnixMs:       time.Now().UnixMilli(),
+				},
+			}); err != nil {
+				log.Printf("dp-agent: incident send failed: %v", err)
+				return
 			}
 		}
 	}()

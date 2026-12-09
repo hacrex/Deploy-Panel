@@ -65,15 +65,7 @@ The template `spec` is a JSON document where variables are referenced as `{{ var
   "image": "{{ image }}",
   "port": 8080,
   "command": ["sh", "-c", "{{ start_command }}"],
-  "healthcheck": { "path": "/healthz", "port": 8080 },
-  "env": {
-    "APP_ENV": "{{ app_env }}",
-    "DB_HOST": "{{ db_host }}",
-    "DB_PASSWORD": "{{ db_password }}"
-  },
-  "secrets": {
-    "DB_PASSWORD": "{{ db_password }}"
-  }
+  "healthcheck": { "path": "/healthz" }
 }
 ```
 

@@ -5,6 +5,8 @@ package agent
 import (
 	"context"
 	"crypto/ed25519"
+	"database/sql"
+	"encoding/json"
 	"time"
 
 	"google.golang.org/grpc"
@@ -12,6 +14,8 @@ import (
 	"google.golang.org/grpc/status"
 
 	agentproto "github.com/OWNER/deploypanel/internal/agent/proto"
+	"github.com/OWNER/deploypanel/internal/id"
+	obs "github.com/OWNER/deploypanel/internal/obs"
 )
 
 // AgentServiceServer is the server-side API for the AgentService.
@@ -33,11 +37,13 @@ func (UnimplementedAgentServiceServer) Connect(grpc.ServerStream) error {
 // service implements AgentServiceServer.
 type service struct {
 	registry *Registry
+	obsSvc   obs.Store
+	db       *sql.DB
 	signer   *Signer
 }
 
-func NewService(registry *Registry, signer *Signer) *service {
-	return &service{registry: registry, signer: signer}
+func NewService(registry *Registry, obsSvc obs.Store, db *sql.DB, signer *Signer) *service {
+	return &service{registry: registry, obsSvc: obsSvc, db: db, signer: signer}
 }
 
 func (s *service) Enroll(ctx context.Context, req *agentproto.EnrollRequest) (*agentproto.EnrollResponse, error) {
@@ -74,18 +80,18 @@ func (s *service) Connect(stream grpc.ServerStream) error {
 		if err := stream.RecvMsg(in); err != nil {
 			return err // io.EOF = client closed
 		}
-		if err := handleAgentMessage(ctx, s.registry, stream, in); err != nil {
+		if err := s.handleAgentMessage(ctx, stream, in); err != nil {
 			return err
 		}
 	}
 }
 
-func handleAgentMessage(ctx context.Context, reg *Registry, stream grpc.ServerStream, msg *agentproto.AgentMessage) error {
+func (s *service) handleAgentMessage(ctx context.Context, stream grpc.ServerStream, msg *agentproto.AgentMessage) error {
 	switch {
 	case msg.Heartbeat != nil:
 		h := msg.Heartbeat
 		if h.Info != nil {
-			if err := reg.Heartbeat(ctx, h.Info.Agentver /* node id not in heartbeat */, time.UnixMilli(h.UnixMs)); err != nil {
+			if err := s.registry.Heartbeat(ctx, h.Info.Agentver /* node id not in heartbeat */, time.UnixMilli(h.UnixMs)); err != nil {
 				return status.Error(codes.Internal, err.Error())
 			}
 			// Send a Ping back.
@@ -97,8 +103,99 @@ func handleAgentMessage(ctx context.Context, reg *Registry, stream grpc.ServerSt
 	case msg.JobResult != nil:
 		// Record job result (stub for MVP - dispatcher handles this).
 		_ = msg.JobResult
+	case msg.Logs != nil:
+		if err := s.ingestLogBatch(ctx, msg.Logs); err != nil {
+			return status.Error(codes.Internal, err.Error())
+		}
+	case msg.Stats != nil:
+		if err := s.ingestStatsBatch(ctx, msg.Stats); err != nil {
+			return status.Error(codes.Internal, err.Error())
+		}
+	case msg.Incident != nil:
+		if err := s.ingestIncident(ctx, msg.Incident); err != nil {
+			return status.Error(codes.Internal, err.Error())
+		}
+	case msg.Event != nil:
+		// Event (site start/stop/die/oom/health_status/restart). No v0.1
+		// storage table exists yet; ingested and acknowledged here.
+		_ = msg.Event
+	case msg.Observed != nil:
+		// ObservedState (per-site spec revision/state). No v0.1 storage
+		// table exists yet; ingested and acknowledged here.
+		_ = msg.Observed
 	}
 	return nil
+}
+
+// ingestLogBatch persists a LogBatch's lines into the obs store.
+func (s *service) ingestLogBatch(ctx context.Context, lb *agentproto.LogBatch) error {
+	lines := make([]obs.LogLine, 0, len(lb.Lines))
+	for _, ll := range lb.Lines {
+		lines = append(lines, obs.LogLine{
+			SiteID:    lb.SiteId,
+			Container: lb.Container,
+			At:        time.Unix(0, ll.UnixNs).UTC(),
+			Stream:    ll.Stream,
+			Line:      ll.Line,
+		})
+	}
+	return s.obsSvc.InsertLogLines(ctx, lines)
+}
+
+// ingestStatsBatch persists a StatsBatch's samples into the obs store.
+func (s *service) ingestStatsBatch(ctx context.Context, sb *agentproto.StatsBatch) error {
+	for _, ss := range sb.Samples {
+		if err := s.obsSvc.InsertStatsSample(ctx, obs.StatsSample{
+			SiteID:    sb.SiteId,
+			Container: sb.Container,
+			At:        time.Unix(ss.UnixS, 0).UTC(),
+			CPUMilli:  ss.CpuMilli,
+			MemBytes:  ss.MemBytes,
+			NetRx:     ss.NetRx,
+			NetTx:     ss.NetTx,
+			BlkR:      ss.BlkR,
+			BlkW:      ss.BlkW,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ingestIncident stores an Incident row into the incidents table. The Connect
+// stream does not carry a node id, so the node is resolved via the site the
+// incident's container runs on.
+func (s *service) ingestIncident(ctx context.Context, inc *agentproto.Incident) error {
+	var nodeID sql.NullString
+	if err := s.db.QueryRowContext(ctx, `SELECT node_id FROM sites WHERE id = ?`, inc.SiteId).Scan(&nodeID); err != nil {
+		if err == sql.ErrNoRows {
+			// Site not known to the control plane yet; cannot attribute.
+			return nil
+		}
+		return err
+	}
+	if !nodeID.Valid || nodeID.String == "" {
+		return nil
+	}
+
+	lastLogs, err := json.Marshal(inc.LastLogs)
+	if err != nil {
+		return err
+	}
+	lastStats, err := json.Marshal(inc.LastStats)
+	if err != nil {
+		return err
+	}
+	oomKilled := int64(0)
+	if inc.OomKilled {
+		oomKilled = 1
+	}
+	_, err = s.db.ExecContext(ctx,
+		`INSERT INTO incidents (id, site_id, node_id, container, kind, exit_code, oom_killed, restart_count, last_logs, last_stats, at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id.New(), inc.SiteId, nodeID.String, inc.Container, inc.Kind, inc.ExitCode, oomKilled, inc.RestartCount,
+		string(lastLogs), string(lastStats), time.UnixMilli(inc.UnixMs).UTC().Format(time.RFC3339))
+	return err
 }
 
 // ---- service registration -------------------------------------------------

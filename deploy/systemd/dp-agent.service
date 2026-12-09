@@ -1,6 +1,6 @@
 [Unit]
 Description=DeployPanel node agent (dp-agent)
-Documentation=https://github.com/OWNER/deploypanel/blob/main/docs/CONFIG.md
+Documentation=https://github.com/hacrex/Deploy-Panel/blob/main/docs/CONFIG.md
 After=network-online.target docker.service
 Wants=network-online.target
 Requires=docker.service

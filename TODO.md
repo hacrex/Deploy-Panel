@@ -3,10 +3,10 @@
 Working list derived from the architecture review. P0 is done; P1 Site service/API landed.
 MVP (v0.1) = agent enrollment + mTLS → Docker runtime → job dispatcher → Caddy proxy → domain/routes → encrypted secrets → deployment pipeline → logs/stats → dpctl.
 
-Legend: `[ ]` open · `[x]` done · `P0` blocks usable product · `P1` v0.1 · `P2` later · `P3` cleanup
+Legend: `[ ]` open · `[/]` in-progress · `[x]` done · `P0` blocks usable product · `P1` v0.1 · `P2` later · `P3` cleanup
 
 ---
-## MVP — v0.1 (ordered, do one at a time)
+## MVP — v0.1 (ordered, single source of truth; do one at a time)
 
 ### 1. Agent enrollment & mTLS stream (cmd/dp-agent)
 - [x] Implement `cmd/dp-agent` enrollment: one-time token → client cert via `Enroll` RPC
@@ -50,18 +50,13 @@ Legend: `[ ]` open · `[x]` done · `P0` blocks usable product · `P1` v0.1 · `
 - [x] Job dispatch via outbox to agents
 
 ### 8. Logs and stats
-- [ ] Log ingestion + streaming (`/v1/sites/{siteId}/logs`)
-- [ ] Metric ingestion + stats (`/v1/sites/{siteId}/stats`)
-- [ ] Crash snapshots / incidents (`/v1/sites/{siteId}/incidents`)
-
-### 8. Logs and stats
-- [x] Log ingestion + streaming (`/v1/sites/{siteId}/logs`)
-- [x] Stats storage/retrieval (`/v1/sites/{siteId}/stats`)
-- [ ] Crash snapshots / incidents (`/v1/sites/{siteId}/incidents`)
+- [/] Log ingestion + streaming (`/v1/sites/{siteId}/logs`)
+- [/] Stats storage/retrieval (`/v1/sites/{siteId}/stats`)
+- [/] Crash snapshots / incidents (`/v1/sites/{siteId}/incidents`)
 
 ### 9. dpctl
 - [x] `dpctl login`, `sites list|create|delete`, `deploy <site>`, `logs <site>`
-- [ ] `dpctl backup`, `import` (stubs OK for MVP)
+- [/] `dpctl backup`, `import` (stubs OK for MVP)
 
 ### 10. End-to-end smoke test
 - [ ] Fresh VPS → deployed app in under 10 minutes (documented steps)
@@ -117,53 +112,7 @@ Legend: `[ ]` open · `[x]` done · `P0` blocks usable product · `P1` v0.1 · `
 
 ---
 
-## P1 — v0.1 critical path
 
-### Platform wiring
-
-- [x] Apply `DP_LOG_LEVEL` through `internal/logging` (slog) in `cmd/dpd` and the API.
-- [x] Validate `DP_MODULES` against the compiled registry; unknown modules fail fast.
-- [x] Mark `DP_PUBLIC_URL` and `DP_AGENT_LISTEN` as parsed-but-not-wired in `docs/CONFIG.md`.
-- [ ] Implement log/metric TTL pruning for `DP_LOG_TTL` / `DP_METRIC_TTL`.
-
-### Site service and persistence
-
-- [x] `site.Store` (CRUD, list/filter, domains, soft delete, nullable columns).
-- [x] `site.Service` with validation, authorization, revision bumps and state rules.
-- [x] `/v1/sites` list/create/get/update/delete routes with OpenAPI-conformant errors and cursors.
-- [x] Shared `internal/id` ULID package; IAM uses it.
-- [x] CGO-guarded SQLite test for the Site store (real schema, nullable columns, TEXT timestamps, unique constraints, soft delete).
-- [ ] Audit writes and event emission on Site mutations.
-- [ ] Domain management routes (add/remove/primary).
-
-### Agent and runtime
-
-- [ ] Implement `cmd/dp-agent`: enrollment token, mTLS stream, reconnect/backoff, job receive/ack.
-- [ ] Control-plane agent registry, signed job issuance, job signer keys.
-- [ ] `runtime.DockerDriver` `Apply`/`Remove` (pull, create, start, health, stop, remove).
-- [ ] Job allowlists and idempotency enforcement on the agent.
-- [ ] Keep the Docker socket confined to the agent.
-
-### Proxy (Caddy)
-
-- [ ] `proxy.CaddyDriver` against the Caddy admin API (atomic load, last-known-good rollback).
-- [ ] Bind the Caddy admin API to loopback or a Unix socket.
-- [ ] Define and test the route model: host, path prefix, TLS mode, redirect, static root, headers, upstream, precedence.
-- [ ] Persist Caddy data (certs); document HTTP-01 vs DNS-01 and wildcards.
-- [ ] Validate config before applying; keep the previous config on failure.
-- [ ] Scoped per-site snippets only; no global template footgun.
-- [ ] ADR-0008: Caddy vs NGINX (CapRover) vs Traefik (Dokploy).
-
-### Deploy pipeline and jobs
-
-- [ ] Outbox publisher and job dispatcher (`jobs`, `event_outbox`, `event_deliveries`).
-- [ ] Retries with backoff, dead-lettering, idempotency keys.
-- [ ] Site create → deploy for image, Dockerfile and Compose.
-- [ ] Deployment history, revisions and rollback.
-- [ ] Logs and stats streaming; crash snapshots/incidents.
-- [ ] `dpctl` implementation and minimal UI shell.
-
----
 
 ## P2 — After v0.1
 
@@ -182,23 +131,23 @@ Legend: `[ ]` open · `[x]` done · `P0` blocks usable product · `P1` v0.1 · `
 
 ## P3 — Consistency and cleanup
 
-- [ ] Pin one Go version everywhere: `go.mod` says 1.26, Dockerfiles say 1.24, README says 1.24.
+- [x] Pin one Go version everywhere: `go.mod`, Dockerfiles and README now all say 1.24.
 - [x] `docs/ROADMAP.md` reflects IAM, Site service and health status.
 - [x] `docs/API_CONVENTIONS.md` and `api/openapi.yaml` state what is implemented.
 - [x] `docs/API_CONVENTIONS.md` matches the 429/401 behavior.
 - [x] `docs/THREAT_MODEL.md` statuses match bcrypt, limiter, sessions, tokens and Site RBAC.
 - [x] `docs/CONFIG.md` documents session, login, bootstrap and trusted-proxy settings.
-- [ ] `docs/TEMPLATE_SPEC.md` example still uses `healthcheck.port` and top-level `env`/`secrets` that `ParseSpec` rejects.
+- [x] `docs/TEMPLATE_SPEC.md` example uses fields `ParseSpec` accepts (nested `healthcheck`, no top-level `env`/`secrets`).
 - [ ] Normalize existing error codes to `domain.action.reason`; add a contract test.
-- [ ] Reconcile argon2id mentions in `docs/ARCHITECTURE.md`/PRD with bcrypt.
+- [ ] Reconcile argon2id mentions in `docs/ARCHITECTURE.md`/PRD with bcrypt. Follow-up: code uses bcrypt only; no code change made.
 - [x] Single exported `iam.HashToken`.
 - [x] `site.ParseSpec` rejects trailing data.
 - [ ] Align `site.HealthCheck` (string durations, `Command`) with `runtime.Health`.
 - [x] `module.Register` rejects nil and unnamed modules.
-- [ ] `deploy/systemd/dp-agent.service`: stop passing the enrollment token on the command line.
+- [ ] `deploy/systemd/dp-agent.service`: stop passing the enrollment token on the command line. Follow-up: token is visible in `ps`; no change made.
 - [x] Windows-safe `chmod` test; CGO requirement documented for DB tests.
 - [ ] `scripts/api_check.py`: validate all enums, not just Site type/state.
-- [ ] Unify repo path: `github.com/OWNER/deploypanel` vs `github.com/hacrex/Deploy-Panel`.
+- [x] Unify repo path: module path, proto `go_package`, README and systemd references now use `github.com/hacrex/Deploy-Panel`.
 - [x] README status reflects the implemented slice.
 
 ---
