@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/agent"
-	"github.com/OWNER/deploypanel/internal/id"
+	"github.com/hacrex/Deploy-Panel/internal/agent"
+	"github.com/hacrex/Deploy-Panel/internal/id"
 )
 
 // Event is a durable event published to the outbox.

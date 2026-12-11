@@ -144,7 +144,7 @@ Legend: `[ ]` open · `[/]` in-progress · `[x]` done · `P0` blocks usable prod
 - [x] `site.ParseSpec` rejects trailing data.
 - [ ] Align `site.HealthCheck` (string durations, `Command`) with `runtime.Health`.
 - [x] `module.Register` rejects nil and unnamed modules.
-- [ ] `deploy/systemd/dp-agent.service`: stop passing the enrollment token on the command line. Follow-up: token is visible in `ps`; no change made.
+- [x] `deploy/systemd/dp-agent.service`: stop passing the enrollment token on the command line. `--enroll-token` removed from ExecStart; the token is read from `DP_ENROLL_TOKEN` in `/etc/deploypanel/agent.env` via `EnvironmentFile`, so it is no longer visible in `ps`.
 - [x] Windows-safe `chmod` test; CGO requirement documented for DB tests.
 - [ ] `scripts/api_check.py`: validate all enums, not just Site type/state.
 - [x] Unify repo path: module path, proto `go_package`, README and systemd references now use `github.com/hacrex/Deploy-Panel`.

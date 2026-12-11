@@ -30,10 +30,10 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
-	"github.com/OWNER/deploypanel/internal/agent"
-	agentproto "github.com/OWNER/deploypanel/internal/agent/proto"
+	"github.com/hacrex/Deploy-Panel/internal/agent"
+	agentproto "github.com/hacrex/Deploy-Panel/internal/agent/proto"
 
-	rtruntime "github.com/OWNER/deploypanel/internal/runtime"
+	rtruntime "github.com/hacrex/Deploy-Panel/internal/runtime"
 )
 
 var version = "0.0.0-dev"

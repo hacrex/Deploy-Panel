@@ -80,7 +80,7 @@ The agent is a stub today and takes flags:
 | Flag | Meaning |
 |---|---|
 | `--server` | Control plane agent address, for example `panel.example.com:8443` |
-| `--enroll-token` | One-time enrollment token created in the panel |
+| `--enroll-token` | One-time enrollment token created in the panel. Under systemd the token is supplied through `DP_ENROLL_TOKEN` in `/etc/deploypanel/agent.env` (EnvironmentFile), not on the command line, so it is not visible in `ps`. |
 
 The systemd unit reads these from `DP_SERVER` and `DP_ENROLL_TOKEN` in `/etc/deploypanel/agent.env`. After enrollment the agent stores its client certificate and no longer needs the token.
 

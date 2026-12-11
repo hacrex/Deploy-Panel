@@ -13,7 +13,7 @@ Group=dp-agent
 # only DeployPanel component that has it; hosted workloads never get the Docker socket.
 SupplementaryGroups=docker
 EnvironmentFile=/etc/deploypanel/agent.env
-ExecStart=/usr/local/bin/dp-agent --server ${DP_SERVER} --enroll-token ${DP_ENROLL_TOKEN}
+ExecStart=/usr/local/bin/dp-agent --server ${DP_SERVER}
 Restart=on-failure
 RestartSec=3
 

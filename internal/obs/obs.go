@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/id"
+	"github.com/hacrex/Deploy-Panel/internal/id"
 )
 
 // LogLine is a single log line from a site container.

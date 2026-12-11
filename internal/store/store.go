@@ -15,7 +15,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/OWNER/deploypanel/migrations"
+	"github.com/hacrex/Deploy-Panel/migrations"
 )
 
 // ErrDatabaseNewer means the database has migrations this binary does not know,

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/core/iam"
+	"github.com/hacrex/Deploy-Panel/internal/core/iam"
 )
 
 // loginRequest matches api/openapi.yaml LoginRequest.

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/id"
+	"github.com/hacrex/Deploy-Panel/internal/id"
 )
 
 // Store is the persistence port used by the IAM service. Implementations run

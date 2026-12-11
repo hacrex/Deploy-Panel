@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/config"
-	"github.com/OWNER/deploypanel/internal/core/iam"
-	"github.com/OWNER/deploypanel/internal/obs"
+	"github.com/hacrex/Deploy-Panel/internal/config"
+	"github.com/hacrex/Deploy-Panel/internal/core/iam"
+	"github.com/hacrex/Deploy-Panel/internal/obs"
 )
 
 // maxBodyBytes caps request bodies so a single client cannot exhaust memory.
@@ -124,6 +124,9 @@ func (s *Server) routes() {
 		s.mux.HandleFunc("GET /v1/sites/{siteId}/deployments", s.requireAuth(s.handleListDeployments))
 		s.mux.HandleFunc("POST /v1/sites/{siteId}/deployments", s.requireAuth(s.handleCreateDeployment))
 		s.mux.HandleFunc("POST /v1/sites/{siteId}/deployments/{revision}/rollback", s.requireAuth(s.handleRollbackDeployment))
+		// Webhooks are authenticated by provider HMAC (git_sources.webhook_secret),
+		// not by bearer/session auth. Signature verification is TODO.
+		s.mux.HandleFunc("POST /v1/sites/{siteId}/webhooks", s.handleReceiveWebhook)
 		s.mux.HandleFunc("GET /v1/sites/{siteId}/logs", s.requireAuth(s.handleStreamLogs))
 		s.mux.HandleFunc("GET /v1/sites/{siteId}/stats", s.requireAuth(s.handleGetStats))
 	}

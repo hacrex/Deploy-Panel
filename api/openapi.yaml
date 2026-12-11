@@ -7,8 +7,8 @@ info:
     planned Terraform provider all use this API.
 
     Implemented today: `GET /healthz`, `POST /v1/auth/login`, `POST /v1/auth/logout`,
-    `GET /v1/me`, and the `/v1/sites` CRUD routes. Deployments, logs, incidents and nodes
-    are still contracts only and return 404.
+    `GET /v1/me`, and the `/v1/sites` CRUD routes. Deployments, logs, incidents, nodes and webhooks
+    are still contracts only and return 404.`
 
     Conventions:
     - IDs are ULIDs (26 characters, sortable by creation time).
@@ -29,6 +29,7 @@ tags:
   - name: deployments
   - name: observability
   - name: nodes
+  - name: webhooks
 paths:
   /healthz:
     get:
@@ -271,6 +272,29 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EnrollmentToken' }
+  /v1/sites/{siteId}/webhooks:
+    parameters:
+      - { $ref: '#/components/parameters/SiteId' }
+    post:
+      tags: [webhooks]
+      operationId: receiveWebhook
+      summary: Receive an inbound Git provider webhook
+      description: |
+        GitHub, GitLab, Bitbucket or Gitea push webhook. Authenticated by
+        HMAC signature verified against the site's git_sources.webhook_secret
+        (contract stub: returns 501 until signature verification lands).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent' }
+      responses:
+        '202':
+          description: Webhook accepted; deployment queued when signature verifies
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearerAuth:
@@ -517,3 +541,21 @@ components:
       properties:
         token: { type: string, description: Shown once }
         expires_at: { $ref: '#/components/schemas/Timestamp' }
+    WebhookEvent:
+      type: object
+      required: [provider, event, payload]
+      properties:
+        provider:
+          type: string
+          enum: [github, gitlab, bitbucket, gitea]
+          example: github
+        event:
+          type: string
+          example: push
+        delivery_id:
+          type: string
+          example: 01JC2Z5K8X3A7M9Q4T6V1W2YBD
+        payload:
+          type: object
+          description: Provider webhook payload (raw JSON)
+          additionalProperties: true

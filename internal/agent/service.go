@@ -13,9 +13,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	agentproto "github.com/OWNER/deploypanel/internal/agent/proto"
-	"github.com/OWNER/deploypanel/internal/id"
-	obs "github.com/OWNER/deploypanel/internal/obs"
+	agentproto "github.com/hacrex/Deploy-Panel/internal/agent/proto"
+	"github.com/hacrex/Deploy-Panel/internal/id"
+	obs "github.com/hacrex/Deploy-Panel/internal/obs"
 )
 
 // AgentServiceServer is the server-side API for the AgentService.

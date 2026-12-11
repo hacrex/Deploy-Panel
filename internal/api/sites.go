@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/core/site"
-	"github.com/OWNER/deploypanel/internal/deploy"
+	"github.com/hacrex/Deploy-Panel/internal/core/site"
+	"github.com/hacrex/Deploy-Panel/internal/deploy"
 )
 
 // siteService is the Site surface the API handlers need. site.Service satisfies it.

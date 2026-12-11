@@ -39,7 +39,7 @@ Tests must run without a network connection and without Docker. Store tests use 
 
 ## 5. Auth tests (with login/IAM code)
 
-- `bcrypt`/`argon2id` password hashing: correct password verifies, wrong password does not; cost is configurable.
+- `bcrypt` password hashing: correct password verifies, wrong password does not; cost is configurable.
 - Session creation sets a valid cookie token hash; session lookup by hash works; `mfa_verified`, `expires_at`, `revoked_at` enforced.
 - Session expiry: expired sessions rejected; revoked sessions rejected; `last_seen_at` slides on use.
 - Login failures are counted and rate-limited; `429` after the threshold; `401` does not leak email existence.

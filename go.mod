@@ -1,4 +1,4 @@
-module github.com/OWNER/deploypanel
+module github.com/hacrex/Deploy-Panel
 
 go 1.26.0
 

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/deploy"
-	"github.com/OWNER/deploypanel/internal/secrets"
+	"github.com/hacrex/Deploy-Panel/internal/deploy"
+	"github.com/hacrex/Deploy-Panel/internal/secrets"
 )
 
 // Actor is the authenticated caller. Roles maps team id -> membership role

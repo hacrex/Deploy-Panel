@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/id"
+	"github.com/hacrex/Deploy-Panel/internal/id"
 )
 
 // Node represents an enrolled agent node.

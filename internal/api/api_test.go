@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/config"
-	"github.com/OWNER/deploypanel/internal/core/iam"
-	"github.com/OWNER/deploypanel/internal/core/site"
-	"github.com/OWNER/deploypanel/internal/deploy"
+	"github.com/hacrex/Deploy-Panel/internal/config"
+	"github.com/hacrex/Deploy-Panel/internal/core/iam"
+	"github.com/hacrex/Deploy-Panel/internal/core/site"
+	"github.com/hacrex/Deploy-Panel/internal/deploy"
 )
 
 // mockAuthService implements authService with controllable behavior.

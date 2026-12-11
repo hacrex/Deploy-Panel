@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/id"
+	"github.com/hacrex/Deploy-Panel/internal/id"
 )
 
 // SourceKind describes where the deployable artifact comes from.
@@ -21,6 +21,8 @@ const (
 	SourceCompose    SourceKind = "compose"
 	SourceArchive    SourceKind = "archive"
 	SourceGit        SourceKind = "git"
+	SourceBuildpack  SourceKind = "buildpack"
+	SourcePush       SourceKind = "push"
 )
 
 // DeploymentStatus describes where a deployment is in its lifecycle.

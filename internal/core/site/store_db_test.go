@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/OWNER/deploypanel/internal/core/iam"
-	"github.com/OWNER/deploypanel/internal/store"
+	"github.com/hacrex/Deploy-Panel/internal/core/iam"
+	"github.com/hacrex/Deploy-Panel/internal/store"
 )
 
 // openTestDB returns a migrated SQLite database. These tests need CGO because

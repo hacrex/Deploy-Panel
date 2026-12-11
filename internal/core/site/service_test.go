@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/deploy"
-	"github.com/OWNER/deploypanel/internal/id"
+	"github.com/hacrex/Deploy-Panel/internal/deploy"
+	"github.com/hacrex/Deploy-Panel/internal/id"
 )
 
 // memStore is an in-memory Store for service tests.

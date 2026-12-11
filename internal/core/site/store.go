@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/deploy"
-	"github.com/OWNER/deploypanel/internal/id"
+	"github.com/hacrex/Deploy-Panel/internal/deploy"
+	"github.com/hacrex/Deploy-Panel/internal/id"
 )
 
 // Store is the persistence port for Sites. It mirrors the IAM store pattern:

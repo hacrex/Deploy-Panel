@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/OWNER/deploypanel/internal/store"
+	"github.com/hacrex/Deploy-Panel/internal/store"
 )
 
 // openTestDB returns a migrated SQLite database. These tests need CGO because
