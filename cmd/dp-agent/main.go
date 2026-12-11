@@ -40,7 +40,7 @@ var version = "0.0.0-dev"
 
 func main() {
 	server := flag.String("server", "", "control plane address, for example panel.example.com:8443")
-	token := flag.String("enroll-token", "", "one-time enrollment token")
+	token := flag.String("enroll-token", "", "one-time enrollment token (or set DP_ENROLL_TOKEN env var)")
 	nodeName := flag.String("node-name", "", "human-readable node name")
 	flag.Parse()
 
@@ -49,7 +49,10 @@ func main() {
 		os.Exit(2)
 	}
 	if *token == "" {
-		fmt.Fprintln(os.Stderr, "dp-agent: --enroll-token is required")
+		*token = os.Getenv("DP_ENROLL_TOKEN")
+	}
+	if *token == "" {
+		fmt.Fprintln(os.Stderr, "dp-agent: --enroll-token or DP_ENROLL_TOKEN is required")
 		os.Exit(2)
 	}
 	if *nodeName == "" {
