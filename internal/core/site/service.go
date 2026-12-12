@@ -2,6 +2,7 @@ package site
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +44,10 @@ var (
 	ErrForbidden = errors.New("not allowed")
 	// ErrInvalidInput is returned for a malformed create or update request.
 	ErrInvalidInput = errors.New("invalid site input")
+	// ErrGitSourceConflict is returned when a Site already has a Git source.
+	ErrGitSourceConflict = errors.New("git source already exists")
+	// ErrGitSourceNotFound is returned when no Git source matches the lookup.
+	ErrGitSourceNotFound = errors.New("git source not found")
 )
 
 // Service is the Site business logic: validation, authorization, state rules
@@ -330,6 +335,106 @@ func (s *Service) CreateDeployment(ctx context.Context, actor Actor, siteID stri
 	req.SiteID = siteID
 	req.TriggeredBy = actor.UserID
 	return s.deploy.Create(ctx, req)
+}
+
+// Rollback creates a deployment that re-applies an earlier revision of a Site.
+// The caller must have write access to the site.
+func (s *Service) Rollback(ctx context.Context, actor Actor, siteID string, targetRevision int64) (*deploy.Deployment, error) {
+	si, err := s.store.Get(ctx, siteID)
+	if err != nil {
+		return nil, err
+	}
+	if !CanWrite(actor.Role(si.TeamID)) {
+		return nil, ErrForbidden
+	}
+	if s.deploy == nil {
+		return nil, fmt.Errorf("%w: deployment pipeline not configured", ErrInvalidInput)
+	}
+	if targetRevision < 1 {
+		return nil, fmt.Errorf("%w: target revision must be a positive integer", ErrInvalidInput)
+	}
+	return s.deploy.Rollback(ctx, siteID, targetRevision, actor.UserID)
+}
+
+// CreateGitSource configures a Site's Git remote. The caller must have write
+// access to the Site. A Site holds at most one Git source.
+func (s *Service) CreateGitSource(ctx context.Context, actor Actor, siteID string, in CreateGitSourceInput) (*GitSource, error) {
+	si, err := s.store.Get(ctx, siteID)
+	if err != nil {
+		return nil, err
+	}
+	if !CanWrite(actor.Role(si.TeamID)) {
+		return nil, ErrForbidden
+	}
+	if !validProvider(in.Provider) {
+		return nil, fmt.Errorf("%w: unknown provider %q", ErrInvalidInput, in.Provider)
+	}
+	if strings.TrimSpace(in.RepoURL) == "" {
+		return nil, fmt.Errorf("%w: repo_url is required", ErrInvalidInput)
+	}
+	branch := strings.TrimSpace(in.Branch)
+	if branch == "" {
+		branch = "main"
+	}
+	gs := &GitSource{
+		SiteID:        siteID,
+		Provider:      in.Provider,
+		RepoURL:       strings.TrimSpace(in.RepoURL),
+		Branch:        branch,
+		AutoDeploy:    true,
+		CreatedAt:     time.Now().UTC(),
+		WebhookSecret: strings.TrimSpace(in.WebhookSecret),
+	}
+	if err := s.store.CreateGitSource(ctx, gs); err != nil {
+		if errors.Is(err, ErrConflict) {
+			return nil, ErrGitSourceConflict
+		}
+		return nil, err
+	}
+	return gs, nil
+}
+
+// ListGitSources returns a Site's Git sources. The caller must have read
+// access to the Site. Webhook secrets are never returned.
+func (s *Service) ListGitSources(ctx context.Context, actor Actor, siteID string) ([]GitSource, error) {
+	si, err := s.store.Get(ctx, siteID)
+	if err != nil {
+		return nil, err
+	}
+	if !CanRead(actor.Role(si.TeamID)) {
+		return nil, ErrForbidden
+	}
+	return s.store.ListGitSources(ctx, siteID)
+}
+
+// GitSourceSecret returns a Site's webhook secret for a provider. It is used
+// to verify inbound webhooks and is never returned by the API.
+func (s *Service) GitSourceSecret(ctx context.Context, siteID, provider string) (string, error) {
+	secret, err := s.store.GitSourceSecret(ctx, siteID, provider)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrGitSourceNotFound
+	}
+	return secret, err
+}
+
+// CreateDeploymentByWebhook enqueues a Git deployment for a Site on behalf of
+// a verified webhook. There is no authenticated actor; the site only has to
+// exist and the deployment pipeline must be configured.
+func (s *Service) CreateDeploymentByWebhook(ctx context.Context, siteID string, req deploy.CreateRequest) (*deploy.Deployment, error) {
+	if _, err := s.store.Get(ctx, siteID); err != nil {
+		return nil, err
+	}
+	if s.deploy == nil {
+		return nil, fmt.Errorf("%w: deployment pipeline not configured", ErrInvalidInput)
+	}
+	req.SiteID = siteID
+	req.TriggeredBy = "webhook"
+	return s.deploy.Create(ctx, req)
+}
+
+// RecordWebhookDelivery persists one inbound webhook delivery attempt.
+func (s *Service) RecordWebhookDelivery(ctx context.Context, siteID, provider, event, deliveryID string, statusCode int, errMsg string, durationMs int64) error {
+	return s.store.RecordWebhookDelivery(ctx, siteID, provider, event, deliveryID, statusCode, errMsg, durationMs)
 }
 
 func validateCreate(in CreateInput) error {

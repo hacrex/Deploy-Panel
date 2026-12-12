@@ -73,6 +73,8 @@ func WithSites(svc siteService) Option {
 type obsService interface {
 	StreamLogs(ctx context.Context, siteID, container string, follow bool, tail int, since time.Time, q string) (<-chan obs.LogLine, error)
 	StreamStats(ctx context.Context, siteID, container string, since time.Time) (<-chan obs.StatsSample, error)
+	// ListIncidents returns crash snapshots for a Site.
+	ListIncidents(ctx context.Context, siteID string, limit int, cursor string) ([]obs.Incident, error)
 }
 
 // WithObs enables log/stat streaming routes.
@@ -125,8 +127,12 @@ func (s *Server) routes() {
 		s.mux.HandleFunc("POST /v1/sites/{siteId}/deployments", s.requireAuth(s.handleCreateDeployment))
 		s.mux.HandleFunc("POST /v1/sites/{siteId}/deployments/{revision}/rollback", s.requireAuth(s.handleRollbackDeployment))
 		// Webhooks are authenticated by provider HMAC (git_sources.webhook_secret),
-		// not by bearer/session auth. Signature verification is TODO.
+		// not by bearer/session auth.
 		s.mux.HandleFunc("POST /v1/sites/{siteId}/webhooks", s.handleReceiveWebhook)
+		// Git sources and incidents require an authenticated caller.
+		s.mux.HandleFunc("GET /v1/sites/{siteId}/git/sources", s.requireAuth(s.handleListGitSources))
+		s.mux.HandleFunc("POST /v1/sites/{siteId}/git/sources", s.requireAuth(s.handleCreateGitSource))
+		s.mux.HandleFunc("GET /v1/sites/{siteId}/incidents", s.requireAuth(s.handleListIncidents))
 		s.mux.HandleFunc("GET /v1/sites/{siteId}/logs", s.requireAuth(s.handleStreamLogs))
 		s.mux.HandleFunc("GET /v1/sites/{siteId}/stats", s.requireAuth(s.handleGetStats))
 	}

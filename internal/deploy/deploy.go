@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/hacrex/Deploy-Panel/internal/id"
@@ -67,6 +68,7 @@ type CreateRequest struct {
 type Store interface {
 	InsertDeployment(ctx context.Context, d *Deployment) error
 	GetDeployment(ctx context.Context, id string) (*Deployment, error)
+	GetDeploymentByRevision(ctx context.Context, siteID string, revision int64) (*Deployment, error)
 	ListDeployments(ctx context.Context, siteID string, limit int, cursor string) ([]Deployment, error)
 	UpdateDeploymentStatus(ctx context.Context, id string, status DeploymentStatus, startedAt, finishedAt *time.Time) error
 }
@@ -92,13 +94,24 @@ func (s *DBStore) InsertDeployment(ctx context.Context, d *Deployment) error {
 }
 
 func (s *DBStore) GetDeployment(ctx context.Context, id string) (*Deployment, error) {
-	var d Deployment
-	var startedAt, finishedAt sql.NullString
-	err := s.db.QueryRowContext(ctx,
+	return s.findDeployment(ctx,
 		`SELECT id, site_id, revision, source_kind, source_ref, image, status, triggered_by,
 			log_ref, started_at, finished_at, created_at FROM deployments WHERE id=?`,
-		id).Scan(&d.ID, &d.SiteID, &d.Revision, &d.SourceKind, &d.SourceRef, &d.Image,
-		&d.Status, &d.TriggeredBy, &d.LogRef, &startedAt, &finishedAt, &d.CreatedAt)
+		id)
+}
+
+func (s *DBStore) GetDeploymentByRevision(ctx context.Context, siteID string, revision int64) (*Deployment, error) {
+	return s.findDeployment(ctx,
+		`SELECT id, site_id, revision, source_kind, source_ref, image, status, triggered_by,
+			log_ref, started_at, finished_at, created_at FROM deployments WHERE site_id=? AND revision=?`,
+		siteID, revision)
+}
+
+func (s *DBStore) findDeployment(ctx context.Context, query string, args ...any) (*Deployment, error) {
+	var d Deployment
+	var startedAt, finishedAt, createdAt sql.NullString
+	err := s.db.QueryRowContext(ctx, query, args...).Scan(&d.ID, &d.SiteID, &d.Revision, &d.SourceKind, &d.SourceRef, &d.Image,
+		&d.Status, &d.TriggeredBy, &d.LogRef, &startedAt, &finishedAt, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrDeploymentNotFound
@@ -115,6 +128,11 @@ func (s *DBStore) GetDeployment(ctx context.Context, id string) (*Deployment, er
 	if finishedAt.Valid {
 		if t, perr := time.Parse(time.RFC3339, finishedAt.String); perr == nil {
 			d.FinishedAt = &t
+		}
+	}
+	if createdAt.Valid {
+		if t, perr := time.Parse(time.RFC3339, createdAt.String); perr == nil {
+			d.CreatedAt = t
 		}
 	}
 	return &d, nil
@@ -140,9 +158,20 @@ func (s *DBStore) ListDeployments(ctx context.Context, siteID string, limit int,
 }
 
 func (s *DBStore) UpdateDeploymentStatus(ctx context.Context, id string, status DeploymentStatus, startedAt, finishedAt *time.Time) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE deployments SET status=?, started_at=?, finished_at=? WHERE id=?`,
-		string(status), nullableTime(startedAt), nullableTime(finishedAt), id)
+	sets := []string{"status = ?"}
+	args := []any{string(status)}
+	if startedAt != nil {
+		sets = append(sets, "started_at = ?")
+		args = append(args, nullableTime(startedAt))
+	}
+	if finishedAt != nil {
+		sets = append(sets, "finished_at = ?")
+		args = append(args, nullableTime(finishedAt))
+	}
+	sets = append(sets, "id = ?")
+	args = append(args, id)
+	q := "UPDATE deployments SET " + strings.Join(sets, ", ") + " WHERE id = ?"
+	_, err := s.db.ExecContext(ctx, q, args...)
 	return err
 }
 
@@ -200,16 +229,94 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*Deployment, e
 	return d, nil
 }
 
-// Rollback creates a new deployment that rolls back to an earlier revision.
+// MarkStarted records that work on a deployment has begun (queued -> building).
+func (s *Service) MarkStarted(ctx context.Context, id string) error {
+	now := time.Now().UTC()
+	return s.store.UpdateDeploymentStatus(ctx, id, StatusBuilding, &now, nil)
+}
+
+// MarkLive records that a deployment is serving traffic (building/starting -> live).
+func (s *Service) MarkLive(ctx context.Context, id string) error {
+	now := time.Now().UTC()
+	return s.store.UpdateDeploymentStatus(ctx, id, StatusLive, nil, &now)
+}
+
+// MarkFailed records that a deployment failed (queued/building/starting -> failed).
+func (s *Service) MarkFailed(ctx context.Context, id string) error {
+	now := time.Now().UTC()
+	return s.store.UpdateDeploymentStatus(ctx, id, StatusFailed, nil, &now)
+}
+
+// Complete marks a deployment terminal based on the agent job outcome: live on
+// success, failed on failure. On failure the previous live revision is rolled
+// back automatically, reverting the site to the last known good deployment.
+// Returns the (now terminal) deployment.
+func (s *Service) Complete(ctx context.Context, id string, ok bool) (*Deployment, error) {
+	d, err := s.store.GetDeployment(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	if ok {
+		if err := s.store.UpdateDeploymentStatus(ctx, id, StatusLive, nil, &now); err != nil {
+			return nil, err
+		}
+		d.Status = StatusLive
+		d.FinishedAt = &now
+		return d, nil
+	}
+	if err := s.store.UpdateDeploymentStatus(ctx, id, StatusFailed, nil, &now); err != nil {
+		return nil, err
+	}
+	d.Status = StatusFailed
+	d.FinishedAt = &now
+	// Revert to the previous live revision, if any.
+	if prev := s.previousLiveRevision(ctx, d.SiteID, d.Revision); prev != 0 {
+		if _, rerr := s.Rollback(ctx, d.SiteID, prev, "system"); rerr != nil {
+			return d, fmt.Errorf("rollback to revision %d: %w", prev, rerr)
+		}
+	}
+	return d, nil
+}
+
+// previousLiveRevision returns the greatest revision below `before` whose
+// deployment is live, or zero when there is nothing to roll back to.
+func (s *Service) previousLiveRevision(ctx context.Context, siteID string, before int64) int64 {
+	deployments, err := s.store.ListDeployments(ctx, siteID, 1000, "")
+	if err != nil {
+		return 0
+	}
+	var best int64
+	for _, d := range deployments {
+		if d.Revision >= before || d.Status != StatusLive {
+			continue
+		}
+		if d.Revision > best {
+			best = d.Revision
+		}
+	}
+	return best
+}
+
+// Rollback creates a new deployment that re-applies an earlier revision of a
+// Site. The rollback deployment reuses the target revision's artifact
+// (image/source kind/ref) so the agent re-deploys that exact revision instead
+// of rebuilding from scratch.
 func (s *Service) Rollback(ctx context.Context, siteID string, targetRevision int64, triggeredBy string) (*Deployment, error) {
 	revision, err := s.nextRevision(ctx, siteID)
+	if err != nil {
+		return nil, err
+	}
+	target, err := s.store.GetDeploymentByRevision(ctx, siteID, targetRevision)
 	if err != nil {
 		return nil, err
 	}
 	d := &Deployment{
 		SiteID:      siteID,
 		Revision:    revision,
-		SourceKind:  SourceCompose, // rollback uses the previous compose/image spec
+		SourceKind:  target.SourceKind,
+		SourceRef:   target.SourceRef,
+		Image:       target.Image,
 		Status:      StatusQueued,
 		TriggeredBy: triggeredBy,
 		CreatedAt:   time.Now().UTC(),
@@ -217,11 +324,16 @@ func (s *Service) Rollback(ctx context.Context, siteID string, targetRevision in
 	if err := s.store.InsertDeployment(ctx, d); err != nil {
 		return nil, err
 	}
+
+	payload := map[string]any{
+		"rollback_to":  fmt.Sprintf("%d", targetRevision),
+		"image":        target.Image,
+		"source_kind":  string(target.SourceKind),
+		"source_ref":   target.SourceRef,
+	}
 	idempotencyKey := fmt.Sprintf("site.apply:%s:%d", siteID, revision)
 	expiresAt := time.Now().UTC().Add(10 * time.Minute)
-	if _, err := s.dispatcher.Dispatch(ctx, "site.apply", siteID, revision,
-		map[string]any{"rollback_to": fmt.Sprintf("%d", targetRevision)},
-		idempotencyKey, expiresAt); err != nil {
+	if _, err := s.dispatcher.Dispatch(ctx, "site.apply", siteID, revision, payload, idempotencyKey, expiresAt); err != nil {
 		_ = s.store.UpdateDeploymentStatus(ctx, d.ID, StatusFailed, nil, nil)
 		return nil, fmt.Errorf("dispatch rollback job: %w", err)
 	}
@@ -269,9 +381,9 @@ func scanDeployments(rows *sql.Rows) ([]Deployment, error) {
 	var out []Deployment
 	for rows.Next() {
 		var d Deployment
-		var startedAt, finishedAt sql.NullString
+		var startedAt, finishedAt, createdAt sql.NullString
 		if err := rows.Scan(&d.ID, &d.SiteID, &d.Revision, &d.SourceKind, &d.SourceRef, &d.Image,
-			&d.Status, &d.TriggeredBy, &d.LogRef, &startedAt, &finishedAt, &d.CreatedAt); err != nil {
+			&d.Status, &d.TriggeredBy, &d.LogRef, &startedAt, &finishedAt, &createdAt); err != nil {
 			return nil, err
 		}
 		d.Status = DeploymentStatus(d.Status)
@@ -284,6 +396,11 @@ func scanDeployments(rows *sql.Rows) ([]Deployment, error) {
 		if finishedAt.Valid {
 			if t, perr := time.Parse(time.RFC3339, finishedAt.String); perr == nil {
 				d.FinishedAt = &t
+			}
+		}
+		if createdAt.Valid {
+			if t, perr := time.Parse(time.RFC3339, createdAt.String); perr == nil {
+				d.CreatedAt = t
 			}
 		}
 		out = append(out, d)

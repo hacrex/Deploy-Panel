@@ -26,6 +26,12 @@ type Store interface {
 	RemoveDomain(ctx context.Context, siteID, domainID string) error
 	SetPrimaryDomain(ctx context.Context, siteID, domainID string) error
 	ListDeployments(ctx context.Context, siteID string, limit int, cursor string) ([]deploy.Deployment, error)
+	// Git sources (one per Site). Webhook secrets are write-only.
+	CreateGitSource(ctx context.Context, gs *GitSource) error
+	ListGitSources(ctx context.Context, siteID string) ([]GitSource, error)
+	GitSourceSecret(ctx context.Context, siteID, provider string) (string, error)
+	// RecordWebhookDelivery persists one inbound webhook delivery attempt.
+	RecordWebhookDelivery(ctx context.Context, siteID, provider, event, deliveryID string, statusCode int, errMsg string, durationMs int64) error
 }
 
 var (
@@ -450,4 +456,82 @@ func joinWhere(parts []string) string {
 		result += p
 	}
 	return result
+}
+
+// ---- Git sources -----------------------------------------------------------
+
+func (s *DBStore) CreateGitSource(ctx context.Context, gs *GitSource) error {
+	if gs.ID == "" {
+		gs.ID = id.New()
+	}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO git_sources (id, site_id, provider, repo_url, branch, deploy_key, webhook_secret, auto_deploy)
+		 VALUES (?, ?, ?, ?, ?, NULL, ?, 1)`,
+		gs.ID, gs.SiteID, string(gs.Provider), gs.RepoURL, gs.Branch, nullable(gs.WebhookSecret))
+	if err != nil {
+		if isUnique(err) {
+			return ErrConflict
+		}
+		return err
+	}
+	return nil
+}
+
+func (s *DBStore) ListGitSources(ctx context.Context, siteID string) ([]GitSource, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, site_id, provider, repo_url, branch, auto_deploy, created_at
+		 FROM git_sources WHERE site_id=? ORDER BY created_at DESC`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []GitSource
+	for rows.Next() {
+		var (
+			gs         GitSource
+			provider   string
+			autoDeploy int
+			createdAt  string
+		)
+		if err := rows.Scan(&gs.ID, &gs.SiteID, &provider, &gs.RepoURL, &gs.Branch, &autoDeploy, &createdAt); err != nil {
+			return nil, err
+		}
+		gs.Provider = Provider(provider)
+		gs.AutoDeploy = autoDeploy != 0
+		if gs.CreatedAt, err = time.Parse(time.RFC3339, createdAt); err != nil {
+			return nil, err
+		}
+		out = append(out, gs)
+	}
+	return out, rows.Err()
+}
+
+func (s *DBStore) GitSourceSecret(ctx context.Context, siteID, provider string) (string, error) {
+	var secret sql.NullString
+	err := s.db.QueryRowContext(ctx,
+		`SELECT webhook_secret FROM git_sources WHERE site_id=? AND provider=?`, siteID, provider).Scan(&secret)
+	if err != nil {
+		return "", err
+	}
+	if !secret.Valid {
+		return "", sql.ErrNoRows
+	}
+	return secret.String, nil
+}
+
+func (s *DBStore) RecordWebhookDelivery(ctx context.Context, siteID, provider, event, deliveryID string, statusCode int, errMsg string, durationMs int64) error {
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO git_webhook_deliveries (id, site_id, provider, event, delivery_id, status_code, error, duration_ms, at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id.New(), siteID, provider, event, nullable(deliveryID), nullableInt(statusCode), nullable(errMsg), nullableInt64(durationMs), time.Now().UTC().Format(time.RFC3339)); err != nil {
+		return err
+	}
+	return nil
+}
+
+func nullableInt64(n int64) any {
+	if n == 0 {
+		return nil
+	}
+	return n
 }

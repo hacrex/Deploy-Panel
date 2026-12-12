@@ -1,0 +1,51 @@
+[31merror when starting preview server:
+  Plugin: [35mvite:command-lock[31m
+  Error: Found another Vite preview process for this project at http://localhost:4173/ (PID 16960).
+  Pass --bypass-lock to bypass this
+[1;31m[500] GET /[0m
+ReferenceError: slot is not defined
+    at file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/entries/pages/_layout.svelte.js:45:3
+    at file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:4038:11
+    at Renderer.child (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:3959:18)
+    at Renderer.component (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:4036:8)
+    at _layout (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/entries/pages/_layout.svelte.js:22:13)
+    at file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/internal2.js:841:5
+    at file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:4038:11
+    at Renderer.child (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:3959:18)
+    at Renderer.component (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:4036:8)
+    at Root (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/internal2.js:831:13)
+
+[1;31m[500] GET /[0m
+ReferenceError: slot is not defined
+    at file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/entries/pages/_layout.svelte.js:45:3
+    at file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:4038:11
+    at Renderer.child (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:3959:18)
+    at Renderer.component (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:4036:8)
+    at _layout (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/entries/pages/_layout.svelte.js:22:13)
+    at file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/internal2.js:841:5
+    at file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:4038:11
+    at Renderer.child (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:3959:18)
+    at Renderer.component (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:4036:8)
+    at Root (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/internal2.js:831:13)
+node:internal/process/promises:324
+    triggerUncaughtException(err, true /* fromPromise */);
+    ^
+
+[TypeError: Failed to parse URL from /v1/me] {
+  [cause]: TypeError: Invalid URL
+      at new URL (node:internal/url:911:25)
+      at new Request (node:internal/deps/undici/undici:13454:25)
+      at fetch (node:internal/deps/undici/undici:14355:25)
+      at fetch (node:internal/deps/undici/undici:19425:10)
+      at fetch (node:internal/bootstrap/web/exposed-window-or-worker:85:12)
+      at getMe (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/entries/pages/_layout.svelte.js:18:14)
+      at loadSession (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/entries/pages/_layout.svelte.js:27:22)
+      at file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/entries/pages/_layout.svelte.js:39:3
+      at file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:4038:11
+      at Renderer.child (file:///E:/Kashvit/My%20Codes/Deploy-Panel/web/.svelte-kit/output/server/chunks/server.js:3959:18) {
+    code: 'ERR_INVALID_URL',
+    input: '/v1/me'
+  }
+}
+
+Node.js v26.13.1

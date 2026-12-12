@@ -27,6 +27,12 @@ type siteService interface {
 	SetPrimaryDomain(ctx context.Context, actor site.Actor, siteID, domainID string) error
 	ListDeployments(ctx context.Context, actor site.Actor, siteID string, limit int, cursor string) ([]deploy.Deployment, error)
 	CreateDeployment(ctx context.Context, actor site.Actor, siteID string, req deploy.CreateRequest) (*deploy.Deployment, error)
+	Rollback(ctx context.Context, actor site.Actor, siteID string, targetRevision int64) (*deploy.Deployment, error)
+	CreateGitSource(ctx context.Context, actor site.Actor, siteID string, in site.CreateGitSourceInput) (*site.GitSource, error)
+	ListGitSources(ctx context.Context, actor site.Actor, siteID string) ([]site.GitSource, error)
+	GitSourceSecret(ctx context.Context, siteID string, provider string) (string, error)
+	CreateDeploymentByWebhook(ctx context.Context, siteID string, req deploy.CreateRequest) (*deploy.Deployment, error)
+	RecordWebhookDelivery(ctx context.Context, siteID string, provider string, event string, deliveryID string, statusCode int, errMsg string, durationMs int64) error
 }
 
 // createSiteRequest matches api/openapi.yaml SiteCreate.
@@ -282,8 +288,39 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleRollbackDeployment(w http.ResponseWriter, r *http.Request) {
-	// TODO: parse revision from path, call Rollback
-	writeError(w, http.StatusNotImplemented, "not_implemented", "rollback not yet implemented")
+	rev, err := strconv.ParseInt(r.PathValue("revision"), 10, 64)
+	if err != nil || rev < 1 {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_request", "revision must be a positive integer")
+		return
+	}
+	d, err := s.sites.Rollback(r.Context(), actorFromRequest(r), r.PathValue("siteId"), rev)
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, deploymentResponse(d))
+}
+
+// deploymentResponse matches the Deployment schema in api/openapi.yaml.
+func deploymentResponse(d *deploy.Deployment) map[string]any {
+	out := map[string]any{
+		"id":           d.ID,
+		"site_id":      d.SiteID,
+		"revision":     d.Revision,
+		"source_kind":  d.SourceKind,
+		"source_ref":   d.SourceRef,
+		"image":        d.Image,
+		"status":       d.Status,
+		"triggered_by": d.TriggeredBy,
+		"created_at":   d.CreatedAt.UTC().Format(time.RFC3339),
+	}
+	if d.StartedAt != nil {
+		out["started_at"] = d.StartedAt.UTC().Format(time.RFC3339)
+	}
+	if d.FinishedAt != nil {
+		out["finished_at"] = d.FinishedAt.UTC().Format(time.RFC3339)
+	}
+	return out
 }
 
 // ---- Logs and stats handlers --------------------------------------------
@@ -376,6 +413,146 @@ func (s *Server) handleGetStats(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"samples": out})
+}
+
+// ---- Git source management handlers ---------------------------------------
+
+// createGitSourceRequest matches api/openapi.yaml GitSourceCreate.
+type createGitSourceRequest struct {
+	Provider      string `json:"provider"`
+	RepoURL       string `json:"repo_url"`
+	Branch        string `json:"branch,omitempty"`
+	WebhookSecret string `json:"webhook_secret,omitempty"`
+}
+
+// gitSourceResponse matches api/openapi.yaml GitSource. Write-only fields
+// (deploy key, webhook secret) are never returned.
+type gitSourceResponse struct {
+	ID         string `json:"id"`
+	SiteID     string `json:"site_id"`
+	Provider   string `json:"provider"`
+	RepoURL    string `json:"repo_url"`
+	Branch     string `json:"branch"`
+	AutoDeploy bool   `json:"auto_deploy"`
+	CreatedAt  string `json:"created_at"`
+}
+
+func toGitSourceResponse(gs *site.GitSource) gitSourceResponse {
+	return gitSourceResponse{
+		ID:         gs.ID,
+		SiteID:     gs.SiteID,
+		Provider:   string(gs.Provider),
+		RepoURL:    gs.RepoURL,
+		Branch:     gs.Branch,
+		AutoDeploy: gs.AutoDeploy,
+		CreatedAt:  gs.CreatedAt.UTC().Format(time.RFC3339),
+	}
+}
+
+func (s *Server) handleCreateGitSource(w http.ResponseWriter, r *http.Request) {
+	var req createGitSourceRequest
+	if err := decodeStrict(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "unable to parse git source")
+		return
+	}
+	if req.Provider == "" {
+		writeError(w, http.StatusBadRequest, "git_sources.invalid_input", "provider is required")
+		return
+	}
+	if req.RepoURL == "" {
+		writeError(w, http.StatusBadRequest, "git_sources.invalid_input", "repo_url is required")
+		return
+	}
+	gs, err := s.sites.CreateGitSource(r.Context(), actorFromRequest(r), r.PathValue("siteId"), site.CreateGitSourceInput{
+		Provider:      site.Provider(req.Provider),
+		RepoURL:       req.RepoURL,
+		Branch:        req.Branch,
+		WebhookSecret: req.WebhookSecret,
+	})
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toGitSourceResponse(gs))
+}
+
+func (s *Server) handleListGitSources(w http.ResponseWriter, r *http.Request) {
+	sources, err := s.sites.ListGitSources(r.Context(), actorFromRequest(r), r.PathValue("siteId"))
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	out := make([]gitSourceResponse, 0, len(sources))
+	for i := range sources {
+		out = append(out, toGitSourceResponse(&sources[i]))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+// ---- Incidents handler -----------------------------------------------------
+
+func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) {
+	if s.obs == nil {
+		writeError(w, http.StatusServiceUnavailable, "obs.unavailable", "observability is not configured")
+		return
+	}
+	limit := 0
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			writeError(w, http.StatusBadRequest, "invalid_request", "limit must be a positive integer")
+			return
+		}
+		limit = n
+	}
+	if limit == 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	// Authorize against the Site first.
+	if _, err := s.sites.Get(r.Context(), actorFromRequest(r), r.PathValue("siteId")); err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	incs, err := s.obs.ListIncidents(r.Context(), r.PathValue("siteId"), limit, r.URL.Query().Get("cursor"))
+	if err != nil {
+		s.logger.Error("list incidents failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
+	out := make([]map[string]any, 0, len(incs))
+	for _, inc := range incs {
+		item := map[string]any{
+			"id":            inc.ID,
+			"site_id":       inc.SiteID,
+			"node_id":       inc.NodeID,
+			"container":     inc.Container,
+			"kind":          inc.Kind,
+			"exit_code":     inc.ExitCode,
+			"oom_killed":    inc.OomKilled,
+			"restart_count": inc.RestartCount,
+			"last_logs":     inc.LastLogs,
+			"last_stats":    inc.LastStats,
+			"at":            inc.At.UTC().Format(time.RFC3339),
+		}
+		if inc.ExitCode == nil {
+			item["exit_code"] = nil
+		}
+		if inc.LastLogs == nil {
+			item["last_logs"] = []string{}
+		}
+		if inc.LastStats == nil {
+			item["last_stats"] = []map[string]any{}
+		}
+		out = append(out, item)
+	}
+	resp := map[string]any{"items": out}
+	if len(out) == limit {
+		resp["next_cursor"] = incs[len(incs)-1].At.UTC().Format(time.RFC3339)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // ---- helpers --------------------------------------------------------------
@@ -518,8 +695,14 @@ func (s *Server) writeSiteError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusForbidden, "auth.forbidden", "you do not have access to this team")
 	case errors.Is(err, site.ErrNotFound):
 		writeError(w, http.StatusNotFound, "site.not_found", "site not found")
+	case errors.Is(err, deploy.ErrDeploymentNotFound):
+		writeError(w, http.StatusNotFound, "deployment.not_found", "deployment not found")
 	case errors.Is(err, site.ErrConflict):
 		writeError(w, http.StatusConflict, "site.conflict", "slug or hostname already in use")
+	case errors.Is(err, site.ErrGitSourceConflict):
+		writeError(w, http.StatusConflict, "git_sources.conflict", "a git source is already configured for this site")
+	case errors.Is(err, site.ErrGitSourceNotFound):
+		writeError(w, http.StatusNotFound, "git_sources.not_found", "git source not found")
 	case errors.Is(err, site.ErrInvalidSpec), errors.Is(err, site.ErrInvalidInput):
 		writeError(w, http.StatusUnprocessableEntity, "site.invalid_spec", err.Error())
 	default:

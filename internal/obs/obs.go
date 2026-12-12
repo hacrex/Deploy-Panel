@@ -5,6 +5,7 @@ package obs
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -19,6 +20,22 @@ type LogLine struct {
 	At        time.Time
 	Stream    string // stdout | stderr
 	Line      string
+}
+
+// Incident is a crash or health snapshot for a Site container, reported by
+// the agent and exposed through GET /v1/sites/{siteId}/incidents.
+type Incident struct {
+	ID           string
+	SiteID       string
+	NodeID       string
+	Container    string
+	Kind         string // crash | oom | unhealthy | restart_loop
+	ExitCode     *int
+	OomKilled    bool
+	RestartCount int
+	LastLogs     []string
+	LastStats    []map[string]any
+	At           time.Time
 }
 
 // StatsSample is a single stats sample from a site container.
@@ -41,6 +58,8 @@ type Store interface {
 	StreamLogs(ctx context.Context, siteID, container string, follow bool, tail int, since time.Time, q string) (<-chan LogLine, error)
 	InsertStatsSample(ctx context.Context, s StatsSample) error
 	StreamStats(ctx context.Context, siteID, container string, since time.Time) (<-chan StatsSample, error)
+	// ListIncidents returns crash snapshots for a Site, newest first.
+	ListIncidents(ctx context.Context, siteID string, limit int, cursor string) ([]Incident, error)
 }
 
 // DBStore implements Store over *sql.DB.
@@ -226,6 +245,60 @@ func (s *DBStore) StreamStats(ctx context.Context, siteID, container string, sin
 		}
 	}()
 	return out, nil
+}
+
+func (s *DBStore) ListIncidents(ctx context.Context, siteID string, limit int, cursor string) ([]Incident, error) {
+	where := []string{"site_id = ?"}
+	args := []any{siteID}
+	if cursor != "" {
+		where = append(where, "at < ?")
+		args = append(args, cursor)
+	}
+	args = append(args, limit)
+	q := `SELECT id, site_id, node_id, container, kind, exit_code, oom_killed, restart_count,
+		last_logs, last_stats, at FROM incidents WHERE ` + joinWhere(where) + ` ORDER BY at DESC LIMIT ?`
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Incident
+	for rows.Next() {
+		var inc Incident
+		var (
+			exitCode   sql.NullInt64
+			oomKilled  int
+			restartCnt int
+			lastLogs   sql.NullString
+			lastStats  sql.NullString
+			at         string
+		)
+		if err := rows.Scan(&inc.ID, &inc.SiteID, &inc.NodeID, &inc.Container, &inc.Kind,
+			&exitCode, &oomKilled, &restartCnt, &lastLogs, &lastStats, &at); err != nil {
+			return nil, err
+		}
+		if exitCode.Valid {
+			v := int(exitCode.Int64)
+			inc.ExitCode = &v
+		}
+		inc.OomKilled = oomKilled != 0
+		inc.RestartCount = restartCnt
+		if lastLogs.Valid {
+			if err := json.Unmarshal([]byte(lastLogs.String), &inc.LastLogs); err != nil {
+				inc.LastLogs = nil
+			}
+		}
+		if lastStats.Valid {
+			if err := json.Unmarshal([]byte(lastStats.String), &inc.LastStats); err != nil {
+				inc.LastStats = nil
+			}
+		}
+		if inc.At, err = time.Parse(time.RFC3339, at); err != nil {
+			return nil, err
+		}
+		out = append(out, inc)
+	}
+	return out, rows.Err()
 }
 
 func joinWhere(parts []string) string {

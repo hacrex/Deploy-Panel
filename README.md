@@ -59,7 +59,7 @@ DP_DB_PATH=/tmp/dpd.db ./bin/dpd    # GET http://127.0.0.1:8080/healthz
 
 Settings are `DP_*` environment variables, see [docs/CONFIG.md](docs/CONFIG.md). `dpd` refuses to listen on a non-loopback address unless you opt in.
 
-Requires Go 1.24, a C compiler (SQLite driver), and Python 3 with PyYAML for the checks.
+Requires Go 1.26, a C compiler (SQLite driver), and Python 3 with PyYAML for the checks.
 Module path is `github.com/hacrex/Deploy-Panel` (go.mod and proto `go_package`).
 
 The UI (`web/`) is a placeholder and not yet implemented; use `dpctl` or the REST API.

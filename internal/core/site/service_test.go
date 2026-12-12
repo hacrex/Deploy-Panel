@@ -15,18 +15,20 @@ import (
 
 // memStore is an in-memory Store for service tests.
 type memStore struct {
-	sites   map[string]*Site
-	domains map[string][]Domain
-	env     map[string]map[string]string
-	sec     map[string]map[string]string
+	sites       map[string]*Site
+	domains     map[string][]Domain
+	env         map[string]map[string]string
+	sec         map[string]map[string]string
+	gitSources  []*GitSource
 }
 
 func newMemStore() *memStore {
 	return &memStore{
-		sites:   map[string]*Site{},
-		domains: map[string][]Domain{},
-		env:     map[string]map[string]string{},
-		sec:     map[string]map[string]string{},
+		sites:     map[string]*Site{},
+		domains:   map[string][]Domain{},
+		env:       map[string]map[string]string{},
+		sec:       map[string]map[string]string{},
+		gitSources: []*GitSource{},
 	}
 }
 
@@ -164,6 +166,34 @@ func (m *memStore) SetPrimaryDomain(_ context.Context, siteID, domainID string) 
 
 func (m *memStore) ListDeployments(_ context.Context, siteID string, limit int, cursor string) ([]deploy.Deployment, error) {
 	return nil, nil
+}
+
+func (m *memStore) CreateGitSource(_ context.Context, gs *GitSource) error {
+	m.gitSources = append(m.gitSources, gs)
+	return nil
+}
+
+func (m *memStore) ListGitSources(_ context.Context, siteID string) ([]GitSource, error) {
+	var out []GitSource
+	for _, gs := range m.gitSources {
+		if gs.SiteID == siteID {
+			out = append(out, *gs)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) GitSourceSecret(_ context.Context, siteID, provider string) (string, error) {
+	for _, gs := range m.gitSources {
+		if gs.SiteID == siteID && gs.Provider == Provider(provider) {
+			return gs.WebhookSecret, nil
+		}
+	}
+	return "", nil
+}
+
+func (m *memStore) RecordWebhookDelivery(_ context.Context, siteID, provider, event, deliveryID string, statusCode int, errMsg string, durationMs int64) error {
+	return nil
 }
 
 func ownerActor(teamID string) Actor {

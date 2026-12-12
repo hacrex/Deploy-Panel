@@ -398,6 +398,12 @@ type fakeSiteService struct {
 	setPrimaryFn       func(context.Context, site.Actor, string, string) error
 	listDeploymentsFn  func(context.Context, site.Actor, string, int, string) ([]deploy.Deployment, error)
 	createDeploymentFn func(context.Context, site.Actor, string, deploy.CreateRequest) (*deploy.Deployment, error)
+	rollbackFn         func(context.Context, site.Actor, string, int64) (*deploy.Deployment, error)
+	createGitSourceFn  func(context.Context, site.Actor, string, site.CreateGitSourceInput) (*site.GitSource, error)
+	listGitSourcesFn   func(context.Context, site.Actor, string) ([]site.GitSource, error)
+	gitSourceSecretFn  func(string, string) (string, error)
+	createWebhookFn    func(context.Context, string, deploy.CreateRequest) (*deploy.Deployment, error)
+	recordWebhookFn    func(context.Context, string, string, string, string, int, string, int64) error
 }
 
 func (f *fakeSiteService) Create(ctx context.Context, a site.Actor, in site.CreateInput) (*site.Site, error) {
@@ -459,6 +465,42 @@ func (f *fakeSiteService) ListDeployments(ctx context.Context, a site.Actor, sit
 		return nil, nil
 	}
 	return f.listDeploymentsFn(ctx, a, siteID, limit, cursor)
+}
+func (f *fakeSiteService) CreateGitSource(ctx context.Context, a site.Actor, siteID string, in site.CreateGitSourceInput) (*site.GitSource, error) {
+	if f.createGitSourceFn == nil {
+		return nil, errors.New("CreateGitSource not expected")
+	}
+	return f.createGitSourceFn(ctx, a, siteID, in)
+}
+func (f *fakeSiteService) ListGitSources(ctx context.Context, a site.Actor, siteID string) ([]site.GitSource, error) {
+	if f.listGitSourcesFn == nil {
+		return nil, nil
+	}
+	return f.listGitSourcesFn(ctx, a, siteID)
+}
+func (f *fakeSiteService) GitSourceSecret(ctx context.Context, siteID string, provider string) (string, error) {
+	if f.gitSourceSecretFn == nil {
+		return "", errors.New("GitSourceSecret not expected")
+	}
+	return f.gitSourceSecretFn(siteID, provider)
+}
+func (f *fakeSiteService) CreateDeploymentByWebhook(ctx context.Context, siteID string, req deploy.CreateRequest) (*deploy.Deployment, error) {
+	if f.createWebhookFn == nil {
+		return nil, errors.New("CreateDeploymentByWebhook not expected")
+	}
+	return f.createWebhookFn(ctx, siteID, req)
+}
+func (f *fakeSiteService) RecordWebhookDelivery(ctx context.Context, siteID string, provider string, event string, deliveryID string, statusCode int, errMsg string, durationMs int64) error {
+	if f.recordWebhookFn == nil {
+		return nil
+	}
+	return f.recordWebhookFn(ctx, siteID, provider, event, deliveryID, statusCode, errMsg, durationMs)
+}
+func (f *fakeSiteService) Rollback(ctx context.Context, a site.Actor, siteID string, targetRevision int64) (*deploy.Deployment, error) {
+	if f.rollbackFn == nil {
+		return nil, errors.New("Rollback not expected")
+	}
+	return f.rollbackFn(ctx, a, siteID, targetRevision)
 }
 func (f *fakeSiteService) CreateDeployment(ctx context.Context, a site.Actor, siteID string, req deploy.CreateRequest) (*deploy.Deployment, error) {
 	if f.createDeploymentFn == nil {

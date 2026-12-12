@@ -29,6 +29,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
+	"github.com/hacrex/Deploy-Panel"
 	"github.com/hacrex/Deploy-Panel/internal/agent"
 	"github.com/hacrex/Deploy-Panel/internal/api"
 	"github.com/hacrex/Deploy-Panel/internal/config"
@@ -147,7 +148,7 @@ func main() {
 	)
 
 	mux := http.NewServeMux()
-	mux.Handle("/", apiSrv.Handler())
+	mux.Handle("/", deploypanel.WebUIHandler(apiSrv.Handler()))
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,

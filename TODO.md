@@ -131,7 +131,7 @@ Legend: `[ ]` open · `[/]` in-progress · `[x]` done · `P0` blocks usable prod
 
 ## P3 — Consistency and cleanup
 
-- [x] Pin one Go version everywhere: `go.mod`, Dockerfiles and README now all say 1.24.
+- [x] Pin one Go version everywhere: `go.mod`, Dockerfiles and README now all say 1.26.
 - [x] `docs/ROADMAP.md` reflects IAM, Site service and health status.
 - [x] `docs/API_CONVENTIONS.md` and `api/openapi.yaml` state what is implemented.
 - [x] `docs/API_CONVENTIONS.md` matches the 429/401 behavior.

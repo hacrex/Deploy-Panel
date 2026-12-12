@@ -171,6 +171,75 @@ type ProxySpec struct {
 // ErrInvalidSpec is returned when a spec does not match its Site type.
 var ErrInvalidSpec = errors.New("invalid site spec")
 
+// Provider is the Git provider hosting a Site's repository. It matches the
+// CHECK constraint on git_sources.provider in migrations/0001_core.sql.
+type Provider string
+
+const (
+	ProviderGitHub    Provider = "github"
+	ProviderGitLab    Provider = "gitlab"
+	ProviderBitbucket Provider = "bitbucket"
+	ProviderGitea     Provider = "gitea"
+	ProviderGeneric   Provider = "generic"
+)
+
+// validProvider reports whether p is one of the providers the schema allows.
+func validProvider(p Provider) bool {
+	switch p {
+	case ProviderGitHub, ProviderGitLab, ProviderBitbucket, ProviderGitea, ProviderGeneric:
+		return true
+	}
+	return false
+}
+
+// GitSource configures a Site's Git remote so provider webhooks can trigger
+// deployments. DeployKey and WebhookSecret are write-only: they are accepted
+// on create and never returned by the API.
+//
+// A Site has at most one Git source (git_sources.site_id is the primary key).
+type GitSource struct {
+	ID            string
+	SiteID        string
+	Provider      Provider
+	RepoURL       string
+	Branch        string
+	AutoDeploy    bool
+	CreatedAt     time.Time
+	DeployKey     string // encrypted private key; write-only
+	WebhookSecret string // HMAC secret for inbound webhooks; write-only
+}
+
+// CreateGitSourceInput is the validated shape of a git source create request.
+type CreateGitSourceInput struct {
+	Provider      Provider
+	RepoURL       string
+	Branch        string
+	WebhookSecret string
+}
+
+// gitSourceResponse is the API-visible shape: secrets are stripped.
+type gitSourceResponse struct {
+	ID         string `json:"id"`
+	SiteID     string `json:"site_id"`
+	Provider   string `json:"provider"`
+	RepoURL    string `json:"repo_url"`
+	Branch     string `json:"branch"`
+	AutoDeploy bool   `json:"auto_deploy"`
+	CreatedAt  string `json:"created_at"`
+}
+
+func toGitSourceResponse(gs *GitSource) gitSourceResponse {
+	return gitSourceResponse{
+		ID:         gs.ID,
+		SiteID:     gs.SiteID,
+		Provider:   string(gs.Provider),
+		RepoURL:    gs.RepoURL,
+		Branch:     gs.Branch,
+		AutoDeploy: gs.AutoDeploy,
+		CreatedAt:  gs.CreatedAt.UTC().Format(time.RFC3339),
+	}
+}
+
 // ParseSpec decodes raw into the struct for t, rejecting unknown fields, and
 // runs type-specific validation. It returns the typed spec.
 func ParseSpec(t Type, raw json.RawMessage) (any, error) {

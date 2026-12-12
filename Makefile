@@ -47,8 +47,9 @@ website:
 
 # Build the DeployPanel SPA (web/) into web/build for embedding into dpd.
 # Requires Node.js. The static SPA talks only to the REST API in
-# api/openapi.yaml; no Go changes needed. Embedding the built output into
-# the dpd binary is a follow-up (see ADR-0006).
+# api/openapi.yaml; no Go changes needed. The built output is embedded into
+# the dpd binary via //go:embed web/build (root deploypanel package), so run
+# this before `go build ./...` if you want a current UI in the binary.
 website-build:
 	cd web && npm ci && npm run build
 
