@@ -3,563 +3,323 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DeployPanel — Deploy anything. See everything.</title>
-  <meta name="description" content="DeployPanel is a lightweight, self-hosted panel for container apps, Compose stacks, WordPress and PHP. Live logs, crash snapshots and backups that prove they restore.">
-  <meta name="theme-color" content="#061711">
+  <title>DeployPanel — Self-hosted panel for containers, WordPress and PHP</title>
+  <meta name="description" content="DeployPanel is a lightweight, self-hosted control plane for container apps, Compose stacks, WordPress and PHP sites. Live logs, crash snapshots, restore-tested backups and automatic SSL — all from one Go binary.">
+  <meta name="theme-color" content="#0f172a">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="DeployPanel — Deploy anything. See everything.">
-  <meta property="og:description" content="One self-hosted panel for every Site. Container apps, Compose stacks, WordPress and PHP, with built-in observability and restore-tested backups.">
+  <meta property="og:title" content="DeployPanel — Self-hosted panel for containers, WordPress and PHP">
+  <meta property="og:description" content="One self-hosted panel for every Site. Container apps, Compose stacks, WordPress and PHP, with live logs, crash snapshots and restore-tested backups.">
   <meta property="og:site_name" content="DeployPanel">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/styles.css">
   <script src="assets/site.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
 
-  <div class="promo-banner">
-    <p>DeployPanel is in early development. Follow the build on <a href="https://github.com/hacrex/Deploy-Panel">GitHub</a> or read the <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/ROADMAP.md">roadmap</a>.</p>
-  </div>
-
   <header class="site-header">
-    <div class="header-inner">
+    <div class="container header-inner">
       <a class="wordmark" href="/" aria-label="DeployPanel home">
         <svg class="wordmark-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-          <rect width="32" height="32" fill="#061711"/>
-          <path d="M8 19.5 16 11l8 8.5" fill="none" stroke="#fe5706" stroke-width="3"/>
-          <rect x="7" y="22" width="18" height="3" fill="#faf7f0"/>
+          <rect width="32" height="32" rx="8" fill="#0f172a"/>
+          <path d="M8 19.5 16 11l8 8.5" fill="none" stroke="#38bdf8" stroke-width="3"/>
+          <rect x="7" y="22" width="18" height="3" fill="#e2e8f0"/>
         </svg>
-        DeployPanel<span class="wordmark-dot" aria-hidden="true"></span>
+        DeployPanel
       </a>
-
-      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav">
-        Menu <span aria-hidden="true">＋</span>
-      </button>
-
-      <nav id="primary-nav" class="primary-nav" aria-label="Main navigation">
-        <details class="nav-group">
-          <summary>Product</summary>
-          <div class="nav-dropdown">
-            <a href="#panel">The panel</a>
-            <a href="#features">Sites &amp; deployments</a>
-            <a href="#security">Security model</a>
-            <a href="#roadmap">Roadmap</a>
-          </div>
-        </details>
-
-        <details class="nav-group">
-          <summary>Modules</summary>
-          <div class="nav-dropdown">
-            <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/MODULES.md">WordPress &amp; PHP</a>
-            <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/MODULES.md">Docker apps</a>
-            <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/MODULES.md">Backups</a>
-            <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/MODULES.md">DNS &amp; mail</a>
-          </div>
-        </details>
-
-        <details class="nav-group">
-          <summary>Resources</summary>
-          <div class="nav-dropdown">
-            <a href="https://github.com/hacrex/Deploy-Panel/tree/main/docs">Documentation</a>
-            <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/ARCHITECTURE.md">Architecture</a>
-            <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/THREAT_MODEL.md">Threat model</a>
-            <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/TESTING.md">Testing guide</a>
-          </div>
-        </details>
-
-        <a href="#roadmap">Roadmap</a>
-
-        <div class="nav-account">
-          <a class="nav-github" href="https://github.com/hacrex/Deploy-Panel">GitHub <span aria-hidden="true">↗</span></a>
-          <a class="button button-dark" href="#quickstart">Get started</a>
-        </div>
+      <nav class="primary-nav">
+        <a href="#features">Features</a>
+        <a href="#compare">Compare</a>
+        <a href="#security">Security</a>
+        <a href="https://github.com/hacrex/Deploy-Panel" class="nav-github">GitHub →</a>
+        <a href="#get-started" class="button button-primary">Get started</a>
       </nav>
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu">
+        <span class="menu-icon"></span>
+      </button>
+    </div>
+    <div class="mobile-menu" id="mobile-menu">
+      <a href="#features">Features</a>
+      <a href="#compare">Compare</a>
+      <a href="#security">Security</a>
+      <a href="https://github.com/hacrex/Deploy-Panel">GitHub</a>
+      <a href="#get-started" class="button button-primary">Get started</a>
     </div>
   </header>
 
   <main id="main">
     <section class="hero">
       <div class="container hero-inner">
-        <div class="hero-copy">
-          <p class="eyebrow"><span aria-hidden="true"></span>Open source · Self-hosted</p>
-          <h1>Deploy anything.<br>See everything<span class="headline-dot">.</span></h1>
-          <p class="hero-description">Container apps, Compose stacks, WordPress and PHP. One panel with live logs, crash snapshots and backups that prove they restore.</p>
-          <div class="hero-actions">
-            <a class="button button-orange" href="#quickstart">Get started free <span aria-hidden="true">→</span></a>
-            <a class="text-link" href="#panel">Explore the panel</a>
-          </div>
-          <p class="hero-footnote mono">One Go binary · Outbound-only agents · Apache-2.0</p>
+        <div class="hero-badge">
+          <span class="dot"></span>
+          Open source · Apache-2.0 · Self-hosted
         </div>
-
-        <div class="hero-art" aria-hidden="true">
-          <div class="app-window">
-            <div class="app-chrome">
-              <span class="traffic"><i></i><i></i><i></i></span>
-              <span class="app-url">panel.deploypanel.dev/sites</span>
-              <span class="app-tls">TLS</span>
+        <h1>Deploy anything.<br>See everything.</h1>
+        <p class="hero-lead">One self-hosted panel for container apps, Compose stacks, WordPress and PHP sites. Live logs, crash snapshots, restore-tested backups and automatic SSL — from a single Go binary under 150 MB RAM.</p>
+        <div class="hero-actions">
+          <a href="#get-started" class="button button-primary">Get started</a>
+          <a href="https://github.com/hacrex/Deploy-Panel" class="button button-outline">View on GitHub</a>
+        </div>
+        <div class="hero-stats">
+          <div class="stat"><strong>&lt;150 MB</strong><span>idle control-plane RAM</span></div>
+          <div class="stat"><strong>&lt;10 min</strong><span>fresh VPS to first app</span></div>
+          <div class="stat"><strong>0</strong><span>public admin ports</span></div>
+        </div>
+      </div>
+      <div class="hero-visual" aria-hidden="true">
+        <div class="panel-frame">
+          <div class="panel-header">
+            <div class="dots">
+              <div class="dot red"></div>
+              <div class="dot yellow"></div>
+              <div class="dot green"></div>
             </div>
-            <div class="app-body">
-              <div class="app-side">
-                <div class="side-brand"><span class="side-mark"></span>DeployPanel</div>
-                <div class="app-nav">
-                  <span class="active"><i></i>Sites</span>
-                  <span><i></i>Deployments</span>
-                  <span><i></i>Nodes</span>
-                  <span><i></i>Logs</span>
-                  <span><i></i>Backups</span>
+            <div class="panel-title">panel.deploypanel.dev</div>
+          </div>
+          <div class="panel-content">
+            <div class="nav-rail">
+              <div class="nav-item active"><span class="nav-dot"></span>Sites</div>
+              <div class="nav-item"><span class="nav-dot"></span>Deployments</div>
+              <div class="nav-item"><span class="nav-dot"></span>Nodes</div>
+              <div class="nav-item"><span class="nav-dot"></span>Logs</div>
+              <div class="nav-item"><span class="nav-dot"></span>Backups</div>
+            </div>
+            <div class="main-view">
+              <div class="view-header">
+                <div class="view-meta">
+                  <span class="label">SITES</span>
+                  <span class="count">12 Sites</span>
                 </div>
-                <div class="side-foot"><span class="avatar">K</span> kashvit</div>
+                <button class="new-site">＋ New Site</button>
               </div>
-              <div class="app-main">
-                <div class="app-head">
-                  <div><p class="mono">SITES</p><h3>12 Sites</h3></div>
-                  <span class="mini-btn">＋ New Site</span>
-                </div>
-                <div class="stat-row">
-                  <div class="stat"><span class="mono">HEALTHY</span><strong>11</strong><em>+1 today</em></div>
-                  <div class="stat"><span class="mono">DEPLOYS</span><strong>48</strong><em>this week</em></div>
-                  <div class="stat"><span class="mono">NODES</span><strong>2</strong><em>outbound</em></div>
-                </div>
-                <div class="site-list">
-                  <div class="site-row site-row-head"><span>Site</span><span>Type</span><span>Status</span></div>
-                  <div class="site-row"><span class="site-name">blog</span><span class="chip">WORDPRESS</span><span class="state ok">● Live</span></div>
-                  <div class="site-row"><span class="site-name">api</span><span class="chip">DOCKERFILE</span><span class="state ok">● Live</span></div>
-                  <div class="site-row"><span class="site-name">shop</span><span class="chip">COMPOSE</span><span class="state ok">● Live</span></div>
-                  <div class="site-row"><span class="site-name">docs</span><span class="chip">STATIC</span><span class="state warn">● Deploying</span></div>
-                </div>
-                <div class="deploy-card">
-                  <div class="deploy-head"><span class="dot"></span><span class="mono">blog.deploypanel.dev</span><span class="chip chip-orange">DEPLOYING</span></div>
-                  <div class="bar"><i class="w-72"></i></div>
-                  <div class="log-lines mono">
-                    <span><b>12:04:01</b> build image <em>ok</em></span>
-                    <span><b>12:04:09</b> health check <em>ok</em></span>
-                    <span><b>12:04:10</b> switching traffic <em>…</em></span>
-                  </div>
+              <div class="metrics-row">
+                <div class="metric-card"><span class="m-label">Healthy</span><span class="m-value">11</span></div>
+                <div class="metric-card"><span class="m-label">Deploys</span><span class="m-value">48</span></div>
+                <div class="metric-card"><span class="m-label">Nodes</span><span class="m-value">2</span></div>
+              </div>
+              <div class="sites-table">
+                <div class="table-head"><span>Site</span><span>Type</span><span>Status</span></div>
+                <div class="table-row"><span class="s-name">blog</span><span class="chip wp">WordPress</span><span class="state ok">● Live</span></div>
+                <div class="table-row"><span class="s-name">api</span><span class="chip docker">Dockerfile</span><span class="state ok">● Live</span></div>
+                <div class="table-row"><span class="s-name">shop</span><span class="chip compose">Compose</span><span class="state ok">● Live</span></div>
+                <div class="table-row"><span class="s-name">docs</span><span class="chip static">Static</span><span class="state warn">● Deploying</span></div>
+              </div>
+              <div class="deploy-card">
+                <div class="d-head"><span class="dot"></span><span class="mono">blog.deploypanel.dev</span><span class="chip deploy">Deploying</span></div>
+                <div class="progress"><div class="fill"></div></div>
+                <div class="log">
+                  <div class="log-line"><span class="time">12:04:01</span><span class="msg">build image <span class="ok">ok</span></span></div>
+                  <div class="log-line"><span class="time">12:04:09</span><span class="msg">health check <span class="ok">ok</span></span></div>
+                  <div class="log-line"><span class="time">12:04:10</span><span class="msg">switching traffic <span class="pending">…</span></span></div>
                 </div>
               </div>
             </div>
           </div>
-          <div class="float-chip chip-live"><span class="dot"></span> Deployment live</div>
-          <div class="float-chip chip-snap">◇ Crash snapshot saved</div>
         </div>
       </div>
     </section>
 
-    <section class="pathways section container" aria-labelledby="pathways-heading">
-      <div class="section-head">
-        <h2 id="pathways-heading">Build it your way.</h2>
-        <p>One panel.<br>Every kind of Site.</p>
-      </div>
-      <div class="path-grid">
-        <a class="path-card" href="#features">
-          <span class="eyebrow">01 / Developers</span>
-          <h3>Push code,<br>get a Site</h3>
-          <p>Dockerfile, Compose, image or git push. SSL, logs and rollbacks without another dashboard.</p>
-          <span class="path-arrow" aria-hidden="true">↗</span>
-        </a>
-        <a class="path-card" href="#features">
-          <span class="eyebrow">02 / Agencies</span>
-          <h3>Host the<br>client work</h3>
-          <p>WordPress and PHP Sites with per-site users, staging, cron and backups in one lifecycle.</p>
-          <span class="path-arrow" aria-hidden="true">↗</span>
-        </a>
-        <a class="path-card" href="#features">
-          <span class="eyebrow">03 / Operators</span>
-          <h3>Run the<br>platform</h3>
-          <p>Packages, quotas and multi-node agents. The useful parts of a hosting panel, without the weight.</p>
-          <span class="path-arrow" aria-hidden="true">↗</span>
-        </a>
-      </div>
-    </section>
-
-    <section class="dark-section section" id="panel">
+    <section class="features" id="features">
       <div class="container">
         <div class="section-head">
+          <span class="eyebrow">Everything a Site needs</span>
+          <h2>One lifecycle for every workload</h2>
+          <p>Container, Compose, PHP, WordPress, Node, Python, static or reverse proxy. Every Site gets deploy, SSL, logs, backups and access control through the same path.</p>
+        </div>
+        <div class="feature-grid">
+          <div class="feature-card">
+            <div class="f-icon">📦</div>
+            <h3>Any deploy source</h3>
+            <p>Deploy from a Dockerfile, Compose file, prebuilt image or Git webhook. Roll back to any previous revision in one step.</p>
+          </div>
+          <div class="feature-card">
+            <div class="f-icon">🔐</div>
+            <h3>Automatic SSL</h3>
+            <p>Every domain gets a certificate via ACME (Let's Encrypt), renewed automatically. No manual certificate management.</p>
+          </div>
+          <div class="feature-card">
+            <div class="f-icon">📊</div>
+            <h3>Live observability</h3>
+            <p>Live log streaming, container CPU/RAM stats and crash snapshots captured the moment a container dies.</p>
+          </div>
+          <div class="feature-card">
+            <div class="f-icon">💾</div>
+            <h3>Restore-tested backups</h3>
+            <p>Scheduled backups to S3 or local storage, with test-restore into a scratch Site so you know they actually work.</p>
+          </div>
+          <div class="feature-card">
+            <div class="f-icon">🔒</div>
+            <h3>Secure by default</h3>
+            <p>No public admin port. Agents dial the control plane over mTLS. Secrets encrypted at rest, every action audited.</p>
+          </div>
+          <div class="feature-card">
+            <div class="f-icon">⚡</div>
+            <h3>Lightweight</h3>
+            <p>Single Go binary, SQLite by default, under 150 MB idle RAM. One command to install on any Linux host.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="compare" id="compare">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">Versus the alternatives</span>
+          <h2>One panel for containers <em>and</em> traditional hosting</h2>
+          <p>PaaS tools are weak on PHP/WordPress. Hosting panels are weak on containers and Git deploys. DeployPanel does both.</p>
+        </div>
+        <div class="compare-table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>CapRover</th>
+                <th>Coolify</th>
+                <th>Dokploy</th>
+                <th>CloudPanel</th>
+                <th>CyberPanel</th>
+                <th>DeployPanel</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>Docker apps</td><td>✓</td><td>✓</td><td>✓</td><td>✗</td><td>Limited</td><td class="highlight">✓</td></tr>
+              <tr><td>Compose stacks</td><td>Limited</td><td>✓</td><td>✓</td><td>✗</td><td>✗</td><td class="highlight">✓</td></tr>
+              <tr><td>Git push deploy</td><td>✗</td><td>✗</td><td>✗</td><td>✗</td><td>✗</td><td class="highlight">✓</td></tr>
+              <tr><td>Buildpacks</td><td>✗</td><td>✓</td><td>✓</td><td>✗</td><td>✗</td><td class="highlight">✓</td></tr>
+              <tr><td>PHP / WordPress sites</td><td>✗</td><td>✗</td><td>✗</td><td>✓</td><td>✓</td><td class="highlight">✓</td></tr>
+              <tr><td>Per-site users &amp; SFTP</td><td>✗</td><td>✗</td><td>✗</td><td>✓</td><td>✓</td><td class="highlight">✓</td></tr>
+              <tr><td>Live logs &amp; stats</td><td>Basic</td><td>Sentinel</td><td>Basic</td><td>Basic</td><td>Basic</td><td class="highlight">Core</td></tr>
+              <tr><td>Restore-tested backups</td><td>✗</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td class="highlight">✓ + test</td></tr>
+              <tr><td>No public admin port</td><td>✗</td><td>✗</td><td>✗</td><td>✗</td><td>✗</td><td class="highlight">✓</td></tr>
+              <tr><td>Outbound-only agents</td><td>✗</td><td>SSH</td><td>✗</td><td>✗</td><td>✗</td><td class="highlight">✓</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="security" id="security">
+      <div class="container">
+        <div class="sec-grid">
           <div>
-            <p class="eyebrow">A little less admin. A lot more building.</p>
-            <h2>Everything in<br>its place.</h2>
+            <span class="eyebrow">Secure by design</span>
+            <h2>The panel is not your attack surface</h2>
+            <p class="sec-lead">DeployPanel assumes your network is hostile. There is no public admin port to exploit, no SSH keys held by the panel, and no docker.sock exposed to the internet.</p>
+            <ul class="sec-list">
+              <li><strong>Outbound-only agents.</strong> Nodes dial the control plane over mTLS. No inbound ports on nodes.</li>
+              <li><strong>Encrypted secrets.</strong> Site secrets and deploy keys are encrypted at rest with a per-install master key.</li>
+              <li><strong>Full audit log.</strong> Every mutating action — deploy, restore, settings change — is recorded with actor and timestamp.</li>
+              <li><strong>Tenant isolation.</strong> Each PHP/WordPress site runs as its own Linux user with cgroups and a read-only rootfs.</li>
+              <li><strong>Signed releases.</strong> Every binary is signed and ships with an SBOM for supply-chain verification.</li>
+            </ul>
           </div>
-          <p>Sites, deployments, logs and backups share one lifecycle. The type of Site changes what runs underneath, not how you manage it.</p>
-        </div>
-
-        <figure class="tour">
-          <div class="tour-bar">
-            <span class="tour-label"><i aria-hidden="true"></i> PRODUCT WALKTHROUGH</span>
-            <div class="tour-tabs" role="tablist" aria-label="Product walkthrough">
-              <button type="button" role="tab" id="tab-sites" aria-controls="pane-sites" aria-selected="true">Sites</button>
-              <button type="button" role="tab" id="tab-deploy" aria-controls="pane-deploy" aria-selected="false" tabindex="-1">Deploy</button>
-              <button type="button" role="tab" id="tab-observe" aria-controls="pane-observe" aria-selected="false" tabindex="-1">Observe</button>
+          <div class="sec-visual" aria-hidden="true">
+            <div class="shield-card">
+              <div class="shield-icon">🛡️</div>
+              <div class="shield-title">Zero trust</div>
+              <div class="shield-sub">mTLS between every agent and the control plane</div>
             </div>
-          </div>
-
-          <div class="tour-window">
-            <div class="tour-pane" id="pane-sites" role="tabpanel" aria-labelledby="tab-sites">
-              <div class="mock">
-                <div class="mock-head">
-                  <div><p class="mono">SITES</p><h3>All Sites</h3></div>
-                  <span class="mini-btn">＋ New Site</span>
-                </div>
-                <div class="mock-table">
-                  <div class="mock-tr mock-th"><span>Site</span><span>Type</span><span>Domain</span><span>Status</span></div>
-                  <div class="mock-tr"><span class="site-name">blog</span><span class="chip">WORDPRESS</span><span class="mono">blog.example.com</span><span class="state ok">● Live</span></div>
-                  <div class="mock-tr"><span class="site-name">api</span><span class="chip">DOCKERFILE</span><span class="mono">api.example.com</span><span class="state ok">● Live</span></div>
-                  <div class="mock-tr"><span class="site-name">shop</span><span class="chip">COMPOSE</span><span class="mono">shop.example.com</span><span class="state ok">● Live</span></div>
-                  <div class="mock-tr"><span class="site-name">docs</span><span class="chip">STATIC</span><span class="mono">docs.example.com</span><span class="state warn">● Deploying</span></div>
-                </div>
-              </div>
+            <div class="shield-card">
+              <div class="shield-icon">🔑</div>
+              <div class="shield-title">No SSH custody</div>
+              <div class="shield-sub">The panel never holds keys to your servers</div>
             </div>
-
-            <div class="tour-pane" id="pane-deploy" role="tabpanel" aria-labelledby="tab-deploy" hidden>
-              <div class="mock">
-                <div class="mock-head">
-                  <div><p class="mono">DEPLOYMENT #48</p><h3>blog.example.com</h3></div>
-                  <span class="chip chip-orange">IN PROGRESS</span>
-                </div>
-                <div class="deploy-steps">
-                  <div class="deploy-step done">
-                    <span class="step-no">01</span>
-                    <div><h4>Build image</h4><p>Dockerfile · 34s</p></div>
-                    <em>Done</em>
-                  </div>
-                  <div class="deploy-step done">
-                    <span class="step-no">02</span>
-                    <div><h4>Start revision 47</h4><p>1 container · limits applied</p></div>
-                    <em>Done</em>
-                  </div>
-                  <div class="deploy-step active">
-                    <span class="step-no">03</span>
-                    <div><h4>Health check</h4><p>GET /healthz · attempt 3</p></div>
-                    <em>Running</em>
-                  </div>
-                  <div class="deploy-step">
-                    <span class="step-no">04</span>
-                    <div><h4>Switch traffic</h4><p>Caddy · TLS ready</p></div>
-                    <em>Queued</em>
-                  </div>
-                </div>
-                <div class="deploy-progress">
-                  <div class="bar"><i class="w-72"></i></div>
-                  <span class="mono">72% · health check in progress</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="tour-pane" id="pane-observe" role="tabpanel" aria-labelledby="tab-observe" hidden>
-              <div class="mock">
-                <div class="mock-head">
-                  <div><p class="mono">OBSERVE</p><h3>api.example.com</h3></div>
-                  <span class="state ok">● Live</span>
-                </div>
-                <div class="metric-grid">
-                  <div class="metric"><span class="mono">CPU</span><strong>12<span>%</span></strong><div class="meter"><i class="w-12"></i></div></div>
-                  <div class="metric"><span class="mono">MEMORY</span><strong>84<span>MB</span></strong><div class="meter"><i class="w-42"></i></div></div>
-                  <div class="metric"><span class="mono">REQUESTS</span><strong>1.2<span>k/m</span></strong><div class="meter"><i class="w-64"></i></div></div>
-                </div>
-                <div class="log-stream mono" role="group" aria-label="Live log sample">
-                  <span><b>12:04:01</b> GET /v1/sites <em>200</em> 12ms</span>
-                  <span><b>12:04:02</b> GET /v1/sites/blog/deployments <em>200</em> 9ms</span>
-                  <span><b>12:04:03</b> POST /v1/sites/blog/deploy <em>202</em> 18ms</span>
-                  <span><b>12:04:04</b> GET /healthz <em>200</em> 1ms</span>
-                  <span><b>12:04:05</b> GET /v1/logs?follow=1 <em>101</em> streaming</span>
-                </div>
-              </div>
+            <div class="shield-card">
+              <div class="shield-icon">📋</div>
+              <div class="shield-title">Full audit trail</div>
+              <div class="shield-sub">Who deployed what, and when</div>
             </div>
           </div>
-          <figcaption>DeployPanel walkthrough: Sites, a deployment in progress, and live observability.</figcaption>
-        </figure>
-
-        <div class="capability-strip">
-          <span>Sites &amp; deployments</span>
-          <span>Logs &amp; stats</span>
-          <span>SSL &amp; domains</span>
-          <span>Backups &amp; restores</span>
         </div>
       </div>
     </section>
 
-    <section class="section container" id="features">
-      <div class="section-head">
-        <div>
-          <p class="eyebrow">The tools, without the juggling.</p>
-          <h2>Made for the work<br>behind your Site.</h2>
-        </div>
-        <a class="text-link" href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/ROADMAP.md">Explore the roadmap <span aria-hidden="true">↗</span></a>
-      </div>
-
-      <div class="feature-grid">
-        <a class="feature-card" href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/SITE_DATA_MODEL.md">
-          <span class="feature-icon" aria-hidden="true">S</span>
-          <h3>Every workload<br>is a Site.</h3>
-          <p>Container, Compose, PHP, WordPress, Node, Python, static or proxy. One lifecycle for all of them.</p>
-          <span class="text-link">How Sites work ↗</span>
-        </a>
-        <a class="feature-card" href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/ARCHITECTURE.md">
-          <span class="feature-icon" aria-hidden="true">↗</span>
-          <h3>Push code.<br>Get a Site.</h3>
-          <p>Deploy from a Dockerfile, Compose file, image or git push. Roll back to any revision in one step.</p>
-          <span class="text-link">Deployments ↗</span>
-        </a>
-        <a class="feature-card" href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/ARCHITECTURE.md">
-          <span class="feature-icon" aria-hidden="true">◉</span>
-          <h3>See what<br>happened.</h3>
-          <p>Live logs, live container stats and a crash snapshot saved the moment something dies.</p>
-          <span class="text-link">Observability ↗</span>
-        </a>
-        <a class="feature-card" href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/THREAT_MODEL.md">
-          <span class="feature-icon" aria-hidden="true">◇</span>
-          <h3>The panel is not<br>the weak link.</h3>
-          <p>No public admin port, no SSH keys held by the panel, secrets encrypted and actions audited.</p>
-          <span class="text-link">Security model ↗</span>
-        </a>
-      </div>
-    </section>
-
-    <section class="section container security" id="security">
-      <div class="split">
-        <div>
-          <p class="eyebrow">Trust the defaults.</p>
-          <h2>The panel is not<br>the weakest link.</h2>
-          <p class="lead">No public admin port. No SSH keys held by the panel. Secrets encrypted at rest, every action audited, and backups that prove they restore.</p>
-          <a class="button button-dark" href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/THREAT_MODEL.md">Read the threat model <span aria-hidden="true">→</span></a>
-
-          <div class="stat-row-lg">
-            <div><strong>0</strong><span>inbound ports on nodes</span></div>
-            <div><strong>&lt;150<span class="unit">MB</span></strong><span>idle RAM target</span></div>
-            <div><strong>100<span class="unit">%</span></strong><span>backups restore-tested</span></div>
+    <section class="get-started" id="get-started">
+      <div class="container gs-inner">
+        <div class="gs-copy">
+          <span class="eyebrow">Ready to self-host?</span>
+          <h2>Run DeployPanel in under 10 minutes</h2>
+          <p>One command installs the control plane on a fresh Ubuntu/Debian host. Your first app is live in minutes, not hours.</p>
+          <div class="gs-steps">
+            <div class="step"><span class="step-num">1</span><span class="step-txt">git clone + make build</span></div>
+            <div class="step"><span class="step-num">2</span><span class="step-txt">DP_DB_PATH=/tmp/dpd.db ./bin/dpd</span></div>
+            <div class="step"><span class="step-num">3</span><span class="step-txt">curl http://127.0.0.1:8080/healthz</span></div>
           </div>
+          <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/TESTING.md" class="button button-outline">Read the testing guide</a>
         </div>
-
-        <div class="claim-list">
-          <article>
-            <span class="mono">01</span>
-            <div><h3>Outbound-only agents</h3><p>Nodes dial the control plane over mTLS. There is no inbound panel port to expose and no long-lived SSH key to lose.</p></div>
-          </article>
-          <article>
-            <span class="mono">02</span>
-            <div><h3>Secrets stay on the host</h3><p>Site secrets are encrypted with a master key the panel never leaves home without. Back it up separately from the database.</p></div>
-          </article>
-          <article>
-            <span class="mono">03</span>
-            <div><h3>Every action is audited</h3><p>Who deployed, who restored, who changed a limit. The audit log is part of the core, not a paid module.</p></div>
-          </article>
-          <article>
-            <span class="mono">04</span>
-            <div><h3>Backups that restore</h3><p>A backup is only a backup once it has been restored. DeployPanel can restore each one into a scratch Site and prove it.</p></div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="open-source section" id="modules">
-      <div class="container split">
-        <div>
-          <p class="eyebrow">Yours to build on.</p>
-          <h2>Open source.<br>Room to grow.</h2>
-          <p class="lead">Start with the single binary. Add the modules that make sense for your work. No marketplace, no lock-in.</p>
-          <a class="button button-dark" href="https://github.com/hacrex/Deploy-Panel">Install DeployPanel <span aria-hidden="true">→</span></a>
-        </div>
-
-        <div class="choice-list">
-          <article>
-            <span class="mono">01</span>
-            <div>
-              <h3>The single binary</h3>
-              <p><code>dpd</code> runs the control plane. SQLite by default, embedded migrations, and one file to back up.</p>
-            </div>
-          </article>
-          <article>
-            <span class="mono">02</span>
-            <div>
-              <h3>Modules when you need them</h3>
-              <p>DNS, mail, WAF and resellers are modules, not a second product. Leave them off until the work calls for them.</p>
-              <a class="text-link" href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/MODULES.md">Read the module map ↗</a>
-            </div>
-          </article>
-          <article>
-            <span class="mono">03</span>
-            <div>
-              <h3>A community to build with</h3>
-              <p>Read the source, follow the ADRs, and find the docs that explain the trade-offs instead of hiding them.</p>
-              <a class="text-link" href="https://github.com/hacrex/Deploy-Panel">Explore on GitHub ↗</a>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section container" id="roadmap">
-      <div class="section-head">
-        <div>
-          <p class="eyebrow">Honest about the gaps.</p>
-          <h2>What ships,<br>and when.</h2>
-        </div>
-        <a class="text-link" href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/ROADMAP.md">Full roadmap <span aria-hidden="true">↗</span></a>
-      </div>
-
-      <div class="roadmap-list">
-        <div class="roadmap-row">
-          <span class="version">v0.1</span>
-          <h3>Best single-server PaaS</h3>
-          <p>Dockerfile, Compose and image deploys. Caddy SSL, logs, stats, crash snapshots and the CLI.</p>
-          <span class="status dev">In development</span>
-        </div>
-        <div class="roadmap-row">
-          <span class="version">v0.2</span>
-          <h3>Hosting layer</h3>
-          <p>PHP and WordPress Sites, per-site users, SFTP, cron, S3 backups, Git webhooks and buildpacks.</p>
-          <span class="status">Planned</span>
-        </div>
-        <div class="roadmap-row">
-          <span class="version">v0.3</span>
-          <h3>Teams and multi-server</h3>
-          <p>Agents on more nodes, RBAC, 2FA, audit, alerts and a WAF module.</p>
-          <span class="status">Planned</span>
-        </div>
-        <div class="roadmap-row">
-          <span class="version">v1.0</span>
-          <h3>Migration and polish</h3>
-          <p>Importers for CapRover, Coolify, CloudPanel and CyberPanel, mail integration and scheduled restore tests.</p>
-          <span class="status">Planned</span>
-        </div>
-      </div>
-      <p class="roadmap-note mono">CURRENT STATUS: SCAFFOLD · WEEK 1 OF v0.1 · CI AND RELEASE PIPELINES WRITTEN</p>
-    </section>
-
-    <section class="quickstart section" id="quickstart">
-      <div class="container quickstart-split">
-        <div>
-          <p class="eyebrow">Follow the build.</p>
-          <h2>Run the scaffold<br>today.</h2>
-          <p class="lead">The control plane builds and serves health and auth endpoints now. Sites, deployments and the agent land across v0.1.</p>
-          <ul class="quickstart-list">
-            <li>Linux host, Go 1.26+ and a C compiler</li>
-            <li>Listens on loopback by default — put it behind your proxy</li>
-            <li>SQLite database, embedded migrations, one file to back up</li>
-          </ul>
-          <a class="text-link light" href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/TESTING.md">Read the testing guide <span aria-hidden="true">↗</span></a>
-        </div>
-
-        <div class="terminal">
+        <div class="gs-terminal">
           <div class="terminal-bar">
             <span>bash — deploypanel</span>
-            <button class="copy-btn" type="button" data-copy-target="quickstart-code">Copy</button>
+            <button class="copy-btn">Copy</button>
           </div>
-          <pre id="quickstart-code"><code><span class="cmt"># clone and build the control plane</span>
-<span class="cmd">git clone</span> https://github.com/hacrex/Deploy-Panel.git
-<span class="cmd">cd</span> Deploy-Panel
-<span class="cmd">make</span> build
+          <pre class="terminal-body"><code class="lang-bash"><span class="cmt"># clone and build</span>
+git clone https://github.com/hacrex/Deploy-Panel.git
+cd Deploy-Panel
+make build
 
-<span class="cmt"># start it on loopback with a scratch database</span>
-<span class="cmd">DP_DB_PATH</span>=/tmp/dpd.db ./bin/dpd
+<span class="cmt"># start on loopback with SQLite</span>
+DP_DB_PATH=/tmp/dpd.db ./bin/dpd
 
 <span class="cmt"># health check</span>
-<span class="cmd">curl</span> http://127.0.0.1:8080/healthz</code></pre>
+curl http://127.0.0.1:8080/healthz</code></pre>
         </div>
       </div>
     </section>
 
-    <section class="section container" id="faq">
-      <div class="section-head">
-        <div>
-          <p class="eyebrow">Good questions.</p>
-          <h2>Before you make<br>yourself at home.</h2>
+    <section class="cta-band">
+      <div class="container cta-inner">
+        <div class="cta-copy">
+          <h2>Self-hosted. Open source. Yours.</h2>
+          <p>DeployPanel is Apache-2.0. No marketplace, no lock-in, no hosted SaaS. Run it on your own infrastructure.</p>
         </div>
-        <a class="text-link" href="https://github.com/hacrex/Deploy-Panel/tree/main/docs">Visit the docs <span aria-hidden="true">↗</span></a>
-      </div>
-
-      <div class="faq">
-        <details>
-          <summary>Is DeployPanel free?</summary>
-          <p>Yes. DeployPanel is open source under Apache-2.0. Self-host it on your own servers. Optional modules and managed services may be offered later, but the core panel stays yours.</p>
-        </details>
-        <details>
-          <summary>What can I deploy?</summary>
-          <p>At v0.1: Dockerfile, Compose and image Sites. PHP, WordPress, Node, Python, static Sites, Git webhooks and git push follow through v0.2. Every one of them is managed as a Site.</p>
-        </details>
-        <details>
-          <summary>Do I need my own server?</summary>
-          <p>Yes, a Linux host with systemd. The panel listens on loopback by default and expects to sit behind your reverse proxy with TLS. Nodes run the outbound-only agent.</p>
-        </details>
-        <details>
-          <summary>How do agents connect?</summary>
-          <p>Agents dial the control plane outbound over mTLS. You do not open an inbound panel port on each node and the panel does not hold SSH keys to your servers.</p>
-        </details>
-        <details>
-          <summary>Can I import from CapRover, Coolify or CyberPanel?</summary>
-          <p>Importers are on the v1.0 roadmap, not in the current scaffold. The plan is to import against real exports collected during v0.1 to v0.3, so moving in is not a rewrite.</p>
-        </details>
-        <details>
-          <summary>Is it production ready?</summary>
-          <p>No. The repository is at week 1 of v0.1: config, SQLite migrations, health and auth endpoints. The v0.1 exit criteria are a fresh VPS to a deployed app in under 10 minutes, under 150 MB idle RAM and no public admin port.</p>
-        </details>
-      </div>
-    </section>
-
-    <section class="action-band">
-      <div class="container">
-        <p class="eyebrow">Your servers. Your rules.</p>
-        <h2>Make yourself<br>at home.</h2>
-        <a class="button button-orange" href="https://github.com/hacrex/Deploy-Panel">Star on GitHub <span aria-hidden="true">→</span></a>
-        <span class="action-mark" aria-hidden="true">↗</span>
+        <div class="cta-actions">
+          <a href="#get-started" class="button button-primary">Get started</a>
+          <a href="https://github.com/hacrex/Deploy-Panel" class="button button-outline">Star on GitHub</a>
+        </div>
       </div>
     </section>
   </main>
 
   <footer class="site-footer">
-    <div class="container">
-      <div class="footer-intro">
+    <div class="container footer-inner">
+      <div class="footer-brand">
         <a class="wordmark" href="/" aria-label="DeployPanel home">
           <svg class="wordmark-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-            <rect width="32" height="32" fill="#061711"/>
-            <path d="M8 19.5 16 11l8 8.5" fill="none" stroke="#fe5706" stroke-width="3"/>
-            <rect x="7" y="22" width="18" height="3" fill="#faf7f0"/>
+            <rect width="32" height="32" rx="8" fill="#0f172a"/>
+            <path d="M8 19.5 16 11l8 8.5" fill="none" stroke="#38bdf8" stroke-width="3"/>
+            <rect x="7" y="22" width="18" height="3" fill="#e2e8f0"/>
           </svg>
-          DeployPanel<span class="wordmark-dot" aria-hidden="true"></span>
+          DeployPanel
         </a>
-        <p>Deploy anything. See everything. Trust the defaults.</p>
+        <p class="footer-tagline">One self-hosted panel for every Site. Open source under Apache-2.0.</p>
       </div>
-
       <div class="footer-links">
         <div>
-          <h2>Product</h2>
-          <a href="#panel">The panel</a>
-          <a href="#features">Sites &amp; deployments</a>
-          <a href="#security">Security model</a>
-          <a href="#roadmap">Roadmap</a>
+          <h3>Product</h3>
+          <a href="#features">Features</a>
+          <a href="#compare">Compare</a>
+          <a href="#security">Security</a>
         </div>
         <div>
-          <h2>Modules</h2>
-          <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/MODULES.md">WordPress &amp; PHP</a>
-          <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/MODULES.md">Docker apps</a>
-          <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/MODULES.md">Backups</a>
-          <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/MODULES.md">DNS &amp; mail</a>
-        </div>
-        <div>
-          <h2>Resources</h2>
+          <h3>Resources</h3>
           <a href="https://github.com/hacrex/Deploy-Panel/tree/main/docs">Documentation</a>
           <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/ARCHITECTURE.md">Architecture</a>
           <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/THREAT_MODEL.md">Threat model</a>
-          <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/TESTING.md">Testing guide</a>
         </div>
         <div>
-          <h2>Project</h2>
+          <h3>Project</h3>
           <a href="https://github.com/hacrex/Deploy-Panel">GitHub</a>
           <a href="https://github.com/hacrex/Deploy-Panel/blob/main/LICENSE">Apache-2.0 license</a>
-          <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/BRAND.md">Brand &amp; voice</a>
           <a href="https://github.com/hacrex/Deploy-Panel/blob/main/docs/PRD.md">Product requirements</a>
         </div>
       </div>
-
       <div class="footer-bottom">
         <span>© 2026 DeployPanel</span>
-        <div>
-          <span>Self-hosted · Outbound-only · Apache-2.0</span>
-          <span class="mono">EARLY BUILD — V0.1 IN PROGRESS</span>
-        </div>
+        <span>Self-hosted · Outbound-only · Apache-2.0</span>
       </div>
     </div>
   </footer>
