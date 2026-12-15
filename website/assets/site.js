@@ -5,7 +5,6 @@
   var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   /* ---- mobile navigation ------------------------------------------------- */
-
   var menuToggle = document.querySelector(".menu-toggle");
   var primaryNav = document.getElementById("primary-nav");
 
@@ -14,7 +13,7 @@
     primaryNav.classList.toggle("is-open", open);
     menuToggle.setAttribute("aria-expanded", String(open));
     var icon = menuToggle.querySelector("span");
-    if (icon) icon.textContent = open ? "−" : "＋";
+    if (icon) icon.textContent = open ? "×" : "☰";
   }
 
   if (menuToggle && primaryNav) {
@@ -23,18 +22,17 @@
     });
 
     primaryNav.addEventListener("click", function (event) {
-      if (event.target.closest("a") && window.matchMedia("(max-width: 1000px)").matches) {
+      if (event.target.closest("a") && window.matchMedia("(max-width: 700px)").matches) {
         setMenu(false);
       }
     });
 
     window.addEventListener("resize", function () {
-      if (window.innerWidth > 1000) setMenu(false);
+      if (window.innerWidth > 700) setMenu(false);
     });
   }
 
   /* ---- nav dropdowns ----------------------------------------------------- */
-
   var groups = Array.prototype.slice.call(document.querySelectorAll(".nav-group"));
 
   function closeGroups(except) {
@@ -63,7 +61,6 @@
   });
 
   /* ---- product walkthrough tabs ----------------------------------------- */
-
   var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
   var panes = Array.prototype.slice.call(document.querySelectorAll('[role="tabpanel"]'));
 
@@ -97,7 +94,6 @@
   });
 
   /* ---- copy the quickstart command -------------------------------------- */
-
   var copyButton = document.querySelector(".copy-btn");
 
   function copyText(text) {
@@ -153,7 +149,6 @@
   }
 
   /* ---- header shadow ----------------------------------------------------- */
-
   var header = document.querySelector(".site-header");
   var ticking = false;
 
@@ -170,7 +165,6 @@
   onScroll();
 
   /* ---- reveal on scroll -------------------------------------------------- */
-
   if (!reduceMotion && "IntersectionObserver" in window) {
     var revealTargets = document.querySelectorAll(
       ".section-head, .path-card, .tour, .feature-card, .claim-list article, " +
