@@ -433,8 +433,106 @@ func (s *Service) CreateDeploymentByWebhook(ctx context.Context, siteID string, 
 }
 
 // RecordWebhookDelivery persists one inbound webhook delivery attempt.
-func (s *Service) RecordWebhookDelivery(ctx context.Context, siteID, provider, event, deliveryID string, statusCode int, errMsg string, durationMs int64) error {
+func (s *Service) RecordWebhookDelivery(ctx context.Context, siteID string, provider string, event string, deliveryID string, statusCode int, errMsg string, durationMs int64) error {
 	return s.store.RecordWebhookDelivery(ctx, siteID, provider, event, deliveryID, statusCode, errMsg, durationMs)
+}
+
+// ---- Volumes ---------------------------------------------------------------
+
+// CreateVolume validates the input, checks the caller's role and persists a
+// volume for the Site.
+func (s *Service) CreateVolume(ctx context.Context, actor Actor, siteID string, in CreateVolumeInput) (*Volume, error) {
+	si, err := s.store.Get(ctx, siteID)
+	if err != nil {
+		return nil, err
+	}
+	if !CanWrite(actor.Role(si.TeamID)) {
+		return nil, ErrForbidden
+	}
+	if err := validateCreateVolume(in); err != nil {
+		return nil, err
+	}
+	v := &Volume{SiteID: siteID, Name: in.Name, MountPath: in.MountPath, SizeMB: in.SizeMB, BackedUp: true}
+	created, err := s.store.CreateVolume(ctx, siteID, *v)
+	if err != nil {
+		if errors.Is(err, ErrConflict) {
+			return nil, ErrVolumeConflict
+		}
+		return nil, err
+	}
+	return created, nil
+}
+
+// ListVolumes returns the volumes of a Site. The caller must have read access.
+func (s *Service) ListVolumes(ctx context.Context, actor Actor, siteID string) ([]Volume, error) {
+	if _, err := s.Get(ctx, actor, siteID); err != nil {
+		return nil, err
+	}
+	return s.store.ListVolumes(ctx, siteID)
+}
+
+// RemoveVolume removes a volume from a Site. The caller must be able to
+// delete the Site, since removing a volume destroys its data.
+func (s *Service) RemoveVolume(ctx context.Context, actor Actor, siteID, volumeID string) error {
+	si, err := s.store.Get(ctx, siteID)
+	if err != nil {
+		return err
+	}
+	if !CanDelete(actor.Role(si.TeamID)) {
+		return ErrForbidden
+	}
+	if err := s.store.RemoveVolume(ctx, si.ID, volumeID); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return ErrVolumeNotFound
+		}
+		return err
+	}
+	return nil
+}
+
+// AttachVolume records that a volume should be mounted on the Site. The
+// caller must have write access; the agent mounts the Docker volume at the
+// next site.apply or on a volume.mount job.
+func (s *Service) AttachVolume(ctx context.Context, actor Actor, siteID, volumeID string) error {
+	if _, err := s.Get(ctx, actor, siteID); err != nil {
+		return err
+	}
+	if err := s.store.AttachVolume(ctx, siteID, volumeID); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return ErrVolumeNotFound
+		}
+		return err
+	}
+	return nil
+}
+
+// DetachVolume records that a volume should no longer be mounted on the Site.
+// The caller must have write access; the agent removes the Docker volume on a
+// volume.unmount job.
+func (s *Service) DetachVolume(ctx context.Context, actor Actor, siteID, volumeID string) error {
+	if _, err := s.Get(ctx, actor, siteID); err != nil {
+		return err
+	}
+	if err := s.store.DetachVolume(ctx, siteID, volumeID); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return ErrVolumeNotFound
+		}
+		return err
+	}
+	return nil
+}
+
+func validateCreateVolume(in CreateVolumeInput) error {
+	if !validVolumeName(in.Name) {
+		return fmt.Errorf("%w: bad volume name %q", ErrInvalidInput, in.Name)
+		}
+		if !validMountPath(in.MountPath) {
+			return fmt.Errorf("mount_path must be an absolute path without '..': %w", ErrInvalidInput)
+		}
+		if in.SizeMB < 0 {
+		return fmt.Errorf("%w: size_mb must not be negative", ErrInvalidInput)
+	}
+	return nil
 }
 
 func validateCreate(in CreateInput) error {

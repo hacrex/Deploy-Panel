@@ -36,7 +36,7 @@ func TestMigrateFresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"0001_core", "0002_platform"}
+	want := []string{"0001_core", "0002_platform", "0003_git_deploys"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("applied %v, want %v", got, want)
 	}

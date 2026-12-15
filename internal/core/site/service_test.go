@@ -15,17 +15,19 @@ import (
 
 // memStore is an in-memory Store for service tests.
 type memStore struct {
-	sites       map[string]*Site
-	domains     map[string][]Domain
-	env         map[string]map[string]string
-	sec         map[string]map[string]string
-	gitSources  []*GitSource
+	sites     map[string]*Site
+	domains   map[string][]Domain
+	volumes   map[string][]Volume
+	env       map[string]map[string]string
+	sec       map[string]map[string]string
+	gitSources []*GitSource
 }
 
 func newMemStore() *memStore {
 	return &memStore{
 		sites:     map[string]*Site{},
 		domains:   map[string][]Domain{},
+		volumes:   map[string][]Volume{},
 		env:       map[string]map[string]string{},
 		sec:       map[string]map[string]string{},
 		gitSources: []*GitSource{},
@@ -166,6 +168,74 @@ func (m *memStore) SetPrimaryDomain(_ context.Context, siteID, domainID string) 
 
 func (m *memStore) ListDeployments(_ context.Context, siteID string, limit int, cursor string) ([]deploy.Deployment, error) {
 	return nil, nil
+}
+
+func (m *memStore) CreateVolume(_ context.Context, siteID string, v Volume) (*Volume, error) {
+	if _, ok := m.sites[siteID]; !ok {
+		return nil, ErrNotFound
+	}
+	for _, other := range m.volumes[siteID] {
+		if other.Name == v.Name {
+			return nil, ErrConflict
+		}
+	}
+	if v.ID == "" {
+		v.ID = id.New()
+	}
+	v.SiteID = siteID
+	v.CreatedAt = time.Now().UTC()
+	m.volumes[siteID] = append(m.volumes[siteID], v)
+	copy := v
+	return &copy, nil
+}
+
+func (m *memStore) ListVolumes(_ context.Context, siteID string) ([]Volume, error) {
+	if _, ok := m.sites[siteID]; !ok {
+		return nil, ErrNotFound
+	}
+	out := make([]Volume, 0, len(m.volumes[siteID]))
+	for _, v := range m.volumes[siteID] {
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func (m *memStore) RemoveVolume(_ context.Context, siteID, volumeID string) error {
+	if _, ok := m.sites[siteID]; !ok {
+		return ErrNotFound
+	}
+	vols := m.volumes[siteID]
+	for i, v := range vols {
+		if v.ID == volumeID {
+			m.volumes[siteID] = append(vols[:i], vols[i+1:]...)
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (m *memStore) AttachVolume(_ context.Context, siteID, volumeID string) error {
+	if _, ok := m.sites[siteID]; !ok {
+		return ErrNotFound
+	}
+	for _, v := range m.volumes[siteID] {
+		if v.ID == volumeID {
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (m *memStore) DetachVolume(_ context.Context, siteID, volumeID string) error {
+	if _, ok := m.sites[siteID]; !ok {
+		return ErrNotFound
+	}
+	for _, v := range m.volumes[siteID] {
+		if v.ID == volumeID {
+			return nil
+		}
+	}
+	return ErrNotFound
 }
 
 func (m *memStore) CreateGitSource(_ context.Context, gs *GitSource) error {

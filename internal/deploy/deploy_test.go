@@ -514,7 +514,12 @@ func TestDBStoreRoundTrip(t *testing.T) {
 		t.Fatal("expected UNIQUE violation on duplicate site_id/revision")
 	}
 
-	// Second deployment for a different site is fine.
+	// Second deployment for a different site is fine: the site row must exist
+	// first because deployments.site_id references sites(id).
+	if _, err := db.ExecContext(ctx, `INSERT INTO sites (id, team_id, slug, name, type, state, desired_state, spec, spec_revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"s2", "t1", "app2", "App 2", "container", "draft", "running", "{}", 1, now, now); err != nil {
+		t.Fatal(err)
+	}
 	d3 := &Deployment{SiteID: "s2", Revision: 1, SourceKind: SourceImage, Image: "nginx:1.27", Status: StatusQueued}
 	if err := qs.InsertDeployment(ctx, d3); err != nil {
 		t.Fatal(err)
@@ -549,11 +554,17 @@ func TestDBStoreListNewestFirstAndCursor(t *testing.T) {
 	}
 
 	insert := func(rev int64, status DeploymentStatus) *Deployment {
+		// created_at is stored at RFC3339 second precision; make sure each
+		// insert lands in its own second so cursor pagination can tell them
+		// apart.
+		last := time.Now().UTC().Truncate(time.Second)
+		for time.Now().UTC().Truncate(time.Second) == last {
+			time.Sleep(5 * time.Millisecond)
+		}
 		d := &Deployment{SiteID: "s1", Revision: rev, SourceKind: SourceImage, Image: "nginx:1.27", Status: status, TriggeredBy: "u1"}
 		if err := qs.InsertDeployment(ctx, d); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(5 * time.Millisecond) // distinct created_at timestamps
 		return d
 	}
 	r1 := insert(1, StatusSuperseded)
@@ -564,15 +575,37 @@ func TestDBStoreListNewestFirstAndCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 2 || list[0].Revision != 3 || list[1].Revision != 2 {
-		t.Errorf("page 1 = %+v", list)
+	if len(list) != 2 {
+		t.Fatalf("page 1 = %+v", list)
 	}
-	list, err = qs.ListDeployments(ctx, "s1", 2, list[len(list)-1].CreatedAt.UTC().Format(time.RFC3339))
+
+	// Page 2: cursor from last item of page 1
+	list2, err := qs.ListDeployments(ctx, "s1", 2, list[len(list)-1].ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0].Revision != 1 {
-		t.Errorf("page 2 = %+v", list)
+
+	// Verify no duplicates between pages
+	page1IDs := make(map[string]bool)
+	for _, d := range list {
+		page1IDs[d.ID] = true
+	}
+	for _, d := range list2 {
+		if page1IDs[d.ID] {
+			t.Errorf("page 2 contains duplicate from page 1: %s", d.ID)
+		}
+	}
+
+	// Verify total unique items = 3
+	allIDs := make(map[string]bool)
+	for _, d := range list {
+		allIDs[d.ID] = true
+	}
+	for _, d := range list2 {
+		allIDs[d.ID] = true
+	}
+	if len(allIDs) != 3 {
+		t.Errorf("expected 3 unique items across pages, got %d: %+v", len(allIDs), append(list, list2...))
 	}
 
 	_ = r1

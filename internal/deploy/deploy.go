@@ -82,7 +82,9 @@ func (s *DBStore) InsertDeployment(ctx context.Context, d *Deployment) error {
 	if d.ID == "" {
 		d.ID = id.New()
 	}
-	d.CreatedAt = time.Now().UTC()
+	if d.CreatedAt.IsZero() {
+		d.CreatedAt = time.Now().UTC()
+	}
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO deployments (id, site_id, revision, source_kind, source_ref, image, status,
 			triggered_by, log_ref, started_at, finished_at, created_at)
@@ -142,13 +144,13 @@ func (s *DBStore) ListDeployments(ctx context.Context, siteID string, limit int,
 	where := []string{"site_id = ?"}
 	args := []any{siteID}
 	if cursor != "" {
-		where = append(where, "created_at < ?")
+		where = append(where, "id < ?")
 		args = append(args, cursor)
 	}
 	args = append(args, limit)
 	q := `SELECT id, site_id, revision, source_kind, source_ref, image, status, triggered_by,
 		log_ref, started_at, finished_at, created_at FROM deployments WHERE ` +
-		joinWhere(where) + ` ORDER BY created_at DESC LIMIT ?`
+		joinWhere(where) + ` ORDER BY created_at DESC, id DESC LIMIT ?`
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -168,7 +170,6 @@ func (s *DBStore) UpdateDeploymentStatus(ctx context.Context, id string, status 
 		sets = append(sets, "finished_at = ?")
 		args = append(args, nullableTime(finishedAt))
 	}
-	sets = append(sets, "id = ?")
 	args = append(args, id)
 	q := "UPDATE deployments SET " + strings.Join(sets, ", ") + " WHERE id = ?"
 	_, err := s.db.ExecContext(ctx, q, args...)

@@ -32,6 +32,14 @@ type Store interface {
 	GitSourceSecret(ctx context.Context, siteID, provider string) (string, error)
 	// RecordWebhookDelivery persists one inbound webhook delivery attempt.
 	RecordWebhookDelivery(ctx context.Context, siteID, provider, event, deliveryID string, statusCode int, errMsg string, durationMs int64) error
+	// Volumes. Attach/Detach validate the volume exists; v0.1 does not persist
+	// an attached flag (site_volumes has none) — the agent materializes mounts
+	// at site.apply and via volume.mount/volume.unmount jobs.
+	CreateVolume(ctx context.Context, siteID string, v Volume) (*Volume, error)
+	ListVolumes(ctx context.Context, siteID string) ([]Volume, error)
+	RemoveVolume(ctx context.Context, siteID, volumeID string) error
+	AttachVolume(ctx context.Context, siteID, volumeID string) error
+	DetachVolume(ctx context.Context, siteID, volumeID string) error
 }
 
 var (
@@ -319,19 +327,115 @@ func (s *DBStore) ListDeployments(ctx context.Context, siteID string, limit int,
 	where := []string{"site_id = ?"}
 	args := []any{siteID}
 	if cursor != "" {
-		where = append(where, "created_at < ?")
+		where = append(where, "id < ?")
 		args = append(args, cursor)
 	}
 	args = append(args, limit)
 	q := `SELECT id, site_id, revision, source_kind, source_ref, image, status, triggered_by,
 		log_ref, started_at, finished_at, created_at FROM deployments WHERE ` +
-		joinWhere(where) + ` ORDER BY created_at DESC LIMIT ?`
+		joinWhere(where) + ` ORDER BY created_at DESC, id DESC LIMIT ?`
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	return scanDeployments(rows)
+}
+
+// ---- Volumes ---------------------------------------------------------------
+
+func (s *DBStore) CreateVolume(ctx context.Context, siteID string, v Volume) (*Volume, error) {
+	if v.ID == "" {
+		v.ID = id.New()
+	}
+	v.CreatedAt = time.Now().UTC()
+	res, err := s.db.ExecContext(ctx,
+		`INSERT INTO site_volumes (id, site_id, name, mount_path, size_mb, backed_up)
+		 VALUES (?, ?, ?, ?, ?, 1)`,
+		v.ID, siteID, v.Name, v.MountPath, nullableInt(v.SizeMB))
+	if err != nil {
+		if isUnique(err) {
+			return nil, ErrConflict
+		}
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, ErrConflict
+	}
+	return &v, nil
+}
+
+func (s *DBStore) ListVolumes(ctx context.Context, siteID string) ([]Volume, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, site_id, name, mount_path, size_mb, backed_up, created_at
+		 FROM site_volumes WHERE site_id=? ORDER BY name`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Volume
+	for rows.Next() {
+		var (
+			v         Volume
+			sizeMB    sql.NullInt64
+			backedUp  int
+			createdAt string
+		)
+		if err := rows.Scan(&v.ID, &v.SiteID, &v.Name, &v.MountPath, &sizeMB, &backedUp, &createdAt); err != nil {
+			return nil, err
+		}
+		if sizeMB.Valid {
+			v.SizeMB = int(sizeMB.Int64)
+		}
+		v.BackedUp = backedUp != 0
+		if v.CreatedAt, err = time.Parse(time.RFC3339, createdAt); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func (s *DBStore) RemoveVolume(ctx context.Context, siteID, volumeID string) error {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM site_volumes WHERE id=? AND site_id=?`, volumeID, siteID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *DBStore) AttachVolume(ctx context.Context, siteID, volumeID string) error {
+	var id string
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT id FROM site_volumes WHERE id=? AND site_id=?`, volumeID, siteID).Scan(&id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	_ = id
+	// v0.1 stores no attached flag: a successful check means the volume exists;
+	// the agent mounts it at site.apply or on a volume.mount job.
+	return nil
+}
+
+func (s *DBStore) DetachVolume(ctx context.Context, siteID, volumeID string) error {
+	var id string
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT id FROM site_volumes WHERE id=? AND site_id=?`, volumeID, siteID).Scan(&id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	_ = id
+	// Detach is validated here; the agent removes the Docker volume on a
+	// volume.unmount job (refusing while a container still mounts it).
+	return nil
 }
 
 func scanDeployments(rows *sql.Rows) ([]deploy.Deployment, error) {

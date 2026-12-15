@@ -536,6 +536,10 @@ func runOnce(ctx context.Context, server, token, nodeName string, driver *rtrunt
 				jobResult.Ok, jobResult.Error = runApplyJob(ctx, driver, job)
 			case "site.remove":
 				jobResult.Ok, jobResult.Error = runRemoveJob(ctx, driver, job)
+			case "volume.mount":
+				jobResult.Ok, jobResult.Error = runVolumeMountJob(ctx, driver, job)
+			case "volume.unmount":
+				jobResult.Ok, jobResult.Error = runVolumeUnmountJob(ctx, driver, job)
 			default:
 				jobResult.Ok = false
 				jobResult.Error = fmt.Sprintf("unknown job type %q", job.Type)
@@ -553,10 +557,14 @@ func runOnce(ctx context.Context, server, token, nodeName string, driver *rtrunt
 // runApplyJob parses a site.apply job payload and applies it via the Docker driver.
 func runApplyJob(ctx context.Context, driver *rtruntime.DockerDriver, job *agentproto.Job) (bool, string) {
 	var payload struct {
-		Image      string            `json:"image"`
+		Image     string            `json:"image"`
 		SourceKind string            `json:"source_kind"`
 		SourceRef  string            `json:"source_ref"`
 		Env        map[string]string `json:"env,omitempty"`
+		Volumes    []struct {
+			Name      string `json:"name"`
+			MountPath string `json:"mount_path"`
+		} `json:"volumes,omitempty"`
 	}
 	if err := json.Unmarshal(job.PayloadJson, &payload); err != nil {
 		return false, fmt.Errorf("parse payload: %w", err).Error()
@@ -568,6 +576,9 @@ func runApplyJob(ctx context.Context, driver *rtruntime.DockerDriver, job *agent
 		Image:    payload.Image,
 		Env:      payload.Env,
 	}
+	for _, v := range payload.Volumes {
+		spec.Volumes = append(spec.Volumes, rtruntime.VolumeMount{Name: v.Name, MountPath: v.MountPath})
+	}
 	if _, err := driver.Apply(ctx, spec); err != nil {
 		return false, fmt.Errorf("apply: %w", err).Error()
 	}
@@ -578,6 +589,46 @@ func runApplyJob(ctx context.Context, driver *rtruntime.DockerDriver, job *agent
 func runRemoveJob(ctx context.Context, driver *rtruntime.DockerDriver, job *agentproto.Job) (bool, string) {
 	if err := driver.Remove(ctx, job.SiteId); err != nil {
 		return false, fmt.Errorf("remove: %w", err).Error()
+	}
+	return true, ""
+}
+
+// runVolumeMountJob ensures the Docker volume for a site volume exists on the
+// node. The volume is mounted into the site's container at the next
+// site.apply; this job only creates the backing volume.
+func runVolumeMountJob(ctx context.Context, driver *rtruntime.DockerDriver, job *agentproto.Job) (bool, string) {
+	var payload struct {
+		SiteID    string `json:"site_id"`
+		Volume    string `json:"volume"`
+		MountPath string `json:"mount_path,omitempty"`
+	}
+	if err := json.Unmarshal(job.PayloadJson, &payload); err != nil {
+		return false, fmt.Errorf("parse payload: %w", err).Error()
+	}
+	if payload.SiteID == "" || payload.Volume == "" {
+		return false, "volume mount payload missing site_id or volume"
+	}
+	if err := driver.VolumeCreate(ctx, rtruntime.VolumeName(payload.SiteID, payload.Volume)); err != nil {
+		return false, fmt.Errorf("volume mount: %w", err).Error()
+	}
+	return true, ""
+}
+
+// runVolumeUnmountJob removes the Docker volume for a site volume. It fails
+// while a container still mounts the volume, so detach must precede removal.
+func runVolumeUnmountJob(ctx context.Context, driver *rtruntime.DockerDriver, job *agentproto.Job) (bool, string) {
+	var payload struct {
+		SiteID string `json:"site_id"`
+		Volume string `json:"volume"`
+	}
+	if err := json.Unmarshal(job.PayloadJson, &payload); err != nil {
+		return false, fmt.Errorf("parse payload: %w", err).Error()
+	}
+	if payload.SiteID == "" || payload.Volume == "" {
+		return false, "volume unmount payload missing site_id or volume"
+	}
+	if err := driver.VolumeRemove(ctx, rtruntime.VolumeName(payload.SiteID, payload.Volume)); err != nil {
+		return false, fmt.Errorf("volume unmount: %w", err).Error()
 	}
 	return true, ""
 }

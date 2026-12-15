@@ -126,6 +126,12 @@ func (s *Server) routes() {
 		s.mux.HandleFunc("GET /v1/sites/{siteId}/deployments", s.requireAuth(s.handleListDeployments))
 		s.mux.HandleFunc("POST /v1/sites/{siteId}/deployments", s.requireAuth(s.handleCreateDeployment))
 		s.mux.HandleFunc("POST /v1/sites/{siteId}/deployments/{revision}/rollback", s.requireAuth(s.handleRollbackDeployment))
+		// Volumes
+		s.mux.HandleFunc("POST /v1/sites/{siteId}/volumes", s.requireAuth(s.handleCreateVolume))
+		s.mux.HandleFunc("GET /v1/sites/{siteId}/volumes", s.requireAuth(s.handleListVolumes))
+		s.mux.HandleFunc("DELETE /v1/sites/{siteId}/volumes/{volumeId}", s.requireAuth(s.handleRemoveVolume))
+		s.mux.HandleFunc("POST /v1/sites/{siteId}/volumes/{volumeId}/attach", s.requireAuth(s.handleAttachVolume))
+		s.mux.HandleFunc("POST /v1/sites/{siteId}/volumes/{volumeId}/detach", s.requireAuth(s.handleDetachVolume))
 		// Webhooks are authenticated by provider HMAC (git_sources.webhook_secret),
 		// not by bearer/session auth.
 		s.mux.HandleFunc("POST /v1/sites/{siteId}/webhooks", s.handleReceiveWebhook)

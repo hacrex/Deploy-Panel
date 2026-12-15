@@ -22,7 +22,8 @@ func NewDockerDriver() (*DockerDriver, error) {
 }
 
 // Apply pulls the image (if needed), creates and starts the container, and
-// waits for it to become healthy.
+// waits for it to become healthy. Volumes in spec.Volumes are ensured to
+// exist on the node and mounted into the container.
 func (d *DockerDriver) Apply(ctx context.Context, spec SiteRuntimeSpec) (ApplyResult, error) {
 	containerName := siteContainerName(spec.SiteID)
 
@@ -54,6 +55,16 @@ func (d *DockerDriver) Apply(ctx context.Context, spec SiteRuntimeSpec) (ApplyRe
 	if spec.Port > 0 {
 		args = append(args, "--publish", fmt.Sprintf("127.0.0.1:%d:%d", spec.Port, spec.Port))
 	}
+	// Mount the site's volumes: ensure each Docker volume exists, then bind
+	// it at the requested path inside the container.
+	for _, vm := range spec.Volumes {
+		volName := VolumeName(spec.SiteID, vm.Name)
+		if err := d.VolumeCreate(ctx, volName); err != nil {
+			return ApplyResult{}, fmt.Errorf("volume %q: %w", vm.Name, err)
+		}
+		args = append(args, "--mount",
+			fmt.Sprintf("type=volume,source=%s,target=%s", volName, vm.MountPath))
+	}
 	for k, v := range spec.Env {
 		args = append(args, "--env", fmt.Sprintf("%s=%s", k, v))
 	}
@@ -74,6 +85,38 @@ func (d *DockerDriver) Apply(ctx context.Context, spec SiteRuntimeSpec) (ApplyRe
 	}
 
 	return ApplyResult{ContainerIDs: []string{containerID}, Ready: true}, nil
+}
+
+// VolumeCreate ensures a Docker volume named `name` exists, returning nil
+// when it already exists.
+func (d *DockerDriver) VolumeCreate(ctx context.Context, name string) error {
+	if out, err := exec.CommandContext(ctx, "docker", "volume", "inspect", name).CombinedOutput(); err == nil {
+		return nil // already exists
+	} else {
+		_ = out
+	}
+	out, err := exec.CommandContext(ctx, "docker", "volume", "create", "--name", name).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("create volume %q: %w: %s", name, err, out)
+	}
+	return nil
+}
+
+// VolumeRemove removes a Docker volume. It fails while a container still
+// mounts the volume, so callers must detach first.
+func (d *DockerDriver) VolumeRemove(ctx context.Context, name string) error {
+	out, err := exec.CommandContext(ctx, "docker", "volume", "rm", name).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("remove volume %q: %w: %s", name, err, out)
+	}
+	return nil
+}
+
+// VolumeName namespaces a logical volume name per site so two sites can
+// reuse the same name on one node without clashing on Docker's
+// node-global volume namespace.
+func VolumeName(siteID, name string) string {
+	return "dpd-vol-" + siteID + "-" + name
 }
 
 // Remove stops and removes the container for a site.

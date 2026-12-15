@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -170,6 +171,64 @@ type ProxySpec struct {
 
 // ErrInvalidSpec is returned when a spec does not match its Site type.
 var ErrInvalidSpec = errors.New("invalid site spec")
+
+// Volume is a persistent disk attached to a Site. site_volumes.name is
+// unique per site; Docker volume names on the agent are namespaced per site
+// (see runtime/docker.go) so two sites can safely share a logical name.
+type Volume struct {
+	ID        string
+	SiteID    string
+	Name      string
+	MountPath string
+	SizeMB    int                       // MiB; 0 = unlimited / not set
+	BackedUp  bool                      // included in the site's backup policy
+	CreatedAt time.Time
+}
+
+// CreateVolumeInput is the validated shape of a volume create request.
+type CreateVolumeInput struct {
+	Name      string
+	MountPath string
+	SizeMB    int
+}
+
+var (
+	// ErrVolumeNotFound is returned when no volume matches the lookup.
+	ErrVolumeNotFound = errors.New("volume not found")
+	// ErrVolumeConflict is returned when a volume name is already taken
+	// for the site.
+	ErrVolumeConflict = errors.New("volume name already in use")
+)
+
+// validVolumeName accepts lowercase alphanumeric names with internal dashes,
+// matching the slug rules used across the panel.
+func validVolumeName(n string) bool {
+	if n == "" || len(n) > 63 {
+		return false
+	}
+	for i, r := range n {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		case r == '-' && i > 0 && i < len(n)-1:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validMountPath requires an absolute, cleanup-safe path (no ".." elements).
+func validMountPath(p string) bool {
+	if p == "" || !strings.HasPrefix(p, "/") {
+		return false
+	}
+	for _, part := range strings.Split(p, "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
+}
 
 // Provider is the Git provider hosting a Site's repository. It matches the
 // CHECK constraint on git_sources.provider in migrations/0001_core.sql.

@@ -33,6 +33,12 @@ type siteService interface {
 	GitSourceSecret(ctx context.Context, siteID string, provider string) (string, error)
 	CreateDeploymentByWebhook(ctx context.Context, siteID string, req deploy.CreateRequest) (*deploy.Deployment, error)
 	RecordWebhookDelivery(ctx context.Context, siteID string, provider string, event string, deliveryID string, statusCode int, errMsg string, durationMs int64) error
+	// Volumes
+	CreateVolume(ctx context.Context, actor site.Actor, siteID string, in site.CreateVolumeInput) (*site.Volume, error)
+	ListVolumes(ctx context.Context, actor site.Actor, siteID string) ([]site.Volume, error)
+	RemoveVolume(ctx context.Context, actor site.Actor, siteID, volumeID string) error
+	AttachVolume(ctx context.Context, actor site.Actor, siteID, volumeID string) error
+	DetachVolume(ctx context.Context, actor site.Actor, siteID, volumeID string) error
 }
 
 // createSiteRequest matches api/openapi.yaml SiteCreate.
@@ -687,16 +693,107 @@ func toDomainResponse(domains []site.Domain) []domainResponse {
 	return out
 }
 
+// ---- Volume management request types -------------------------------------
+
+type createVolumeRequest struct {
+	Name      string `json:"name"`
+	MountPath string `json:"mount_path"`
+	SizeMB    int    `json:"size_mb,omitempty"`
+}
+
+type volumeResponse struct {
+	ID        string `json:"id"`
+	SiteID    string `json:"site_id"`
+	Name      string `json:"name"`
+	MountPath string `json:"mount_path"`
+	SizeMB    int    `json:"size_mb,omitempty"`
+	BackedUp  bool   `json:"backed_up,omitempty"`
+	CreatedAt string `json:"created_at"`
+}
+
+func toVolumeResponse(v *site.Volume) volumeResponse {
+	return volumeResponse{
+		ID:        v.ID,
+		SiteID:    v.SiteID,
+		Name:      v.Name,
+		MountPath: v.MountPath,
+		SizeMB:    v.SizeMB,
+		BackedUp:  v.BackedUp,
+		CreatedAt: v.CreatedAt.UTC().Format(time.RFC3339),
+	}
+}
+
+// ---- Volume management handlers ------------------------------------------
+
+func (s *Server) handleCreateVolume(w http.ResponseWriter, r *http.Request) {
+	var req createVolumeRequest
+	if err := decodeStrict(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "unable to parse body")
+		return
+	}
+	v, err := s.sites.CreateVolume(r.Context(), actorFromRequest(r), r.PathValue("siteId"), site.CreateVolumeInput{
+		Name:      req.Name,
+		MountPath: req.MountPath,
+		SizeMB:    req.SizeMB,
+	})
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toVolumeResponse(v))
+}
+
+func (s *Server) handleListVolumes(w http.ResponseWriter, r *http.Request) {
+	vols, err := s.sites.ListVolumes(r.Context(), actorFromRequest(r), r.PathValue("siteId"))
+	if err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	out := make([]volumeResponse, 0, len(vols))
+	for i := range vols {
+		out = append(out, toVolumeResponse(&vols[i]))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+func (s *Server) handleRemoveVolume(w http.ResponseWriter, r *http.Request) {
+	if err := s.sites.RemoveVolume(r.Context(), actorFromRequest(r), r.PathValue("siteId"), r.PathValue("volumeId")); err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleAttachVolume(w http.ResponseWriter, r *http.Request) {
+	if err := s.sites.AttachVolume(r.Context(), actorFromRequest(r), r.PathValue("siteId"), r.PathValue("volumeId")); err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleDetachVolume(w http.ResponseWriter, r *http.Request) {
+	if err := s.sites.DetachVolume(r.Context(), actorFromRequest(r), r.PathValue("siteId"), r.PathValue("volumeId")); err != nil {
+		s.writeSiteError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // writeSiteError maps Site service errors to stable API codes without leaking
 // driver or SQL details.
 func (s *Server) writeSiteError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, site.ErrForbidden):
 		writeError(w, http.StatusForbidden, "auth.forbidden", "you do not have access to this team")
+	case errors.Is(err, site.ErrVolumeNotFound):
+		writeError(w, http.StatusNotFound, "volume.not_found", err.Error())
 	case errors.Is(err, site.ErrNotFound):
 		writeError(w, http.StatusNotFound, "site.not_found", "site not found")
 	case errors.Is(err, deploy.ErrDeploymentNotFound):
 		writeError(w, http.StatusNotFound, "deployment.not_found", "deployment not found")
+	case errors.Is(err, site.ErrVolumeConflict):
+		writeError(w, http.StatusConflict, "volume.conflict", err.Error())
 	case errors.Is(err, site.ErrConflict):
 		writeError(w, http.StatusConflict, "site.conflict", "slug or hostname already in use")
 	case errors.Is(err, site.ErrGitSourceConflict):

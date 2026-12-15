@@ -404,6 +404,11 @@ type fakeSiteService struct {
 	gitSourceSecretFn  func(string, string) (string, error)
 	createWebhookFn    func(context.Context, string, deploy.CreateRequest) (*deploy.Deployment, error)
 	recordWebhookFn    func(context.Context, string, string, string, string, int, string, int64) error
+	attachVolumeFn     func(context.Context, site.Actor, string, string) error
+	detachVolumeFn     func(context.Context, site.Actor, string, string) error
+	createVolumeFn     func(context.Context, site.Actor, string, site.CreateVolumeInput) (*site.Volume, error)
+	listVolumesFn      func(context.Context, site.Actor, string) ([]site.Volume, error)
+	removeVolumeFn     func(context.Context, site.Actor, string, string) error
 }
 
 func (f *fakeSiteService) Create(ctx context.Context, a site.Actor, in site.CreateInput) (*site.Site, error) {
@@ -501,6 +506,36 @@ func (f *fakeSiteService) Rollback(ctx context.Context, a site.Actor, siteID str
 		return nil, errors.New("Rollback not expected")
 	}
 	return f.rollbackFn(ctx, a, siteID, targetRevision)
+}
+func (f *fakeSiteService) AttachVolume(ctx context.Context, a site.Actor, siteID, volumeID string) error {
+	if f.attachVolumeFn == nil {
+		return errors.New("AttachVolume not expected")
+	}
+	return f.attachVolumeFn(ctx, a, siteID, volumeID)
+}
+func (f *fakeSiteService) DetachVolume(ctx context.Context, a site.Actor, siteID, volumeID string) error {
+	if f.detachVolumeFn == nil {
+		return errors.New("DetachVolume not expected")
+	}
+	return f.detachVolumeFn(ctx, a, siteID, volumeID)
+}
+func (f *fakeSiteService) CreateVolume(ctx context.Context, a site.Actor, siteID string, in site.CreateVolumeInput) (*site.Volume, error) {
+	if f.createVolumeFn == nil {
+		return nil, errors.New("CreateVolume not expected")
+	}
+	return f.createVolumeFn(ctx, a, siteID, in)
+}
+func (f *fakeSiteService) ListVolumes(ctx context.Context, a site.Actor, siteID string) ([]site.Volume, error) {
+	if f.listVolumesFn == nil {
+		return nil, errors.New("ListVolumes not expected")
+	}
+	return f.listVolumesFn(ctx, a, siteID)
+}
+func (f *fakeSiteService) RemoveVolume(ctx context.Context, a site.Actor, siteID, volumeID string) error {
+	if f.removeVolumeFn == nil {
+		return errors.New("RemoveVolume not expected")
+	}
+	return f.removeVolumeFn(ctx, a, siteID, volumeID)
 }
 func (f *fakeSiteService) CreateDeployment(ctx context.Context, a site.Actor, siteID string, req deploy.CreateRequest) (*deploy.Deployment, error) {
 	if f.createDeploymentFn == nil {
