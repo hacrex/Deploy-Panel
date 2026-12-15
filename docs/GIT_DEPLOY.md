@@ -1,6 +1,6 @@
 # Git deploys (F-D2 / F-D3) — design note
 
-**Status:** v0.2 roadmap item. Partially stubbed in this session; not implemented. Do not treat endpoints as functional.
+**Status:** F-D2 (webhook-driven Git deploys) is implemented: `POST /v1/sites/{siteId}/webhooks` verifies HMAC against `git_sources.webhook_secret`, enqueues a `git` deployment (`source_ref = <repo>@<sha>`), and records each attempt in `git_webhook_deliveries`. F-D3 (`git push` with buildpacks) remains on the roadmap.
 
 ## Scope
 - **F-D2** (M, v0.2): Deploy from Git (GitHub, GitLab, Bitbucket, Gitea) with webhooks.
@@ -69,19 +69,14 @@ revision's image without rebuilding (stub: 501 today).
 ## What was stubbed in this session
 - `api/openapi.yaml`: `webhooks` tag, `POST /v1/sites/{siteId}/webhooks`
   (`receiveWebhook`), `WebhookEvent` schema; no provider-specific bodies yet.
-- `internal/api/server.go`: route registered without bearer/session auth
-  (HMAC-based auth is TODO).
-- `internal/api/webhooks.go`: `handleReceiveWebhook` stub → 501 with TODO
-  list (secret lookup, signature verification, delivery recording,
-  deployment creation).
+- `internal/api/server.go`: `POST /v1/sites/{siteId}/webhooks` registered without bearer/session auth (HMAC-based); `GET`/`POST /v1/sites/{siteId}/git/sources` registered with bearer auth.
+- `internal/api/webhooks.go`: `handleReceiveWebhook` implemented — HMAC verification against `git_sources.webhook_secret`, `repo@sha` extraction from the payload, `CreateDeploymentByWebhook`, and `RecordWebhookDelivery` recording.
 - `internal/deploy/deploy.go`: `SourceBuildpack`, `SourcePush` constants
   added (openapi enum and DB `CHECK` already included them).
 - `internal/deploy/buildpack.go`: `DetectBuildpack(files []string)` heuristic.
 - `docs/GIT_DEPLOY.md`: this document.
 
 ## Not yet implemented
-- `git_sources` write path on the Site API.
-- Webhook HMAC signature verification and `webhook_deliveries` recording.
 - `git push` receive endpoint / SSH access for pushes.
 - Agent-side clone, buildpack build, image tagging (`site/<id>:<rev>`).
 - Deployment status callbacks (`building → live/failed`) and log streaming of

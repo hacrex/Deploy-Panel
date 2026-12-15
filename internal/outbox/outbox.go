@@ -301,10 +301,11 @@ type Allowlist map[string]bool
 
 func DefaultAllowlist() Allowlist {
 	return Allowlist{
-		"site.apply":  true,
-		"site.remove": true,
-		"site.exec":   true,
-		"proxy.sync":  true,
+		"site.apply":    true,
+		"site.remove":   true,
+		"site.rollback": true,
+		"site.exec":     true,
+		"proxy.sync":    true,
 	}
 }
 

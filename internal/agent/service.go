@@ -178,6 +178,17 @@ func (s *service) ingestIncident(ctx context.Context, inc *agentproto.Incident) 
 		return nil
 	}
 
+	// Normalize the docker event action to an incident kind the incidents
+	// table accepts (crash | oom | unhealthy | restart_loop). The agent
+	// reports raw docker actions (die, oom, restart).
+	kind := inc.Kind
+	switch kind {
+	case "die":
+		kind = "crash"
+	case "restart":
+		kind = "restart_loop"
+	}
+
 	lastLogs, err := json.Marshal(inc.LastLogs)
 	if err != nil {
 		return err
@@ -192,8 +203,8 @@ func (s *service) ingestIncident(ctx context.Context, inc *agentproto.Incident) 
 	}
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO incidents (id, site_id, node_id, container, kind, exit_code, oom_killed, restart_count, last_logs, last_stats, at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id.New(), inc.SiteId, nodeID.String, inc.Container, inc.Kind, inc.ExitCode, oomKilled, inc.RestartCount,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id.New(), inc.SiteId, nodeID.String, inc.Container, kind, inc.ExitCode, oomKilled, inc.RestartCount,
 		string(lastLogs), string(lastStats), time.UnixMilli(inc.UnixMs).UTC().Format(time.RFC3339))
 	return err
 }

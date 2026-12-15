@@ -536,6 +536,8 @@ func runOnce(ctx context.Context, server, token, nodeName string, driver *rtrunt
 				jobResult.Ok, jobResult.Error = runApplyJob(ctx, driver, job)
 			case "site.remove":
 				jobResult.Ok, jobResult.Error = runRemoveJob(ctx, driver, job)
+			case "site.rollback":
+				jobResult.Ok, jobResult.Error = runRollbackJob(ctx, driver, job)
 			case "volume.mount":
 				jobResult.Ok, jobResult.Error = runVolumeMountJob(ctx, driver, job)
 			case "volume.unmount":
@@ -581,6 +583,24 @@ func runApplyJob(ctx context.Context, driver *rtruntime.DockerDriver, job *agent
 	}
 	if _, err := driver.Apply(ctx, spec); err != nil {
 		return false, fmt.Errorf("apply: %w", err).Error()
+	}
+	return true, ""
+}
+
+// runRollbackJob stops the site's current container and starts the previous
+// revision's image via the Docker driver.
+func runRollbackJob(ctx context.Context, driver *rtruntime.DockerDriver, job *agentproto.Job) (bool, string) {
+	var payload struct {
+		Image string `json:"image"`
+	}
+	if err := json.Unmarshal(job.PayloadJson, &payload); err != nil {
+		return false, fmt.Errorf("parse payload: %w", err).Error()
+	}
+	if payload.Image == "" {
+		return false, "rollback payload missing image"
+	}
+	if err := driver.Rollback(ctx, job.SiteId, payload.Image); err != nil {
+		return false, fmt.Errorf("rollback: %w", err).Error()
 	}
 	return true, ""
 }

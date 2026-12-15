@@ -332,9 +332,9 @@ func (s *Service) Rollback(ctx context.Context, siteID string, targetRevision in
 		"source_kind":  string(target.SourceKind),
 		"source_ref":   target.SourceRef,
 	}
-	idempotencyKey := fmt.Sprintf("site.apply:%s:%d", siteID, revision)
+	idempotencyKey := fmt.Sprintf("site.rollback:%s:%d", siteID, revision)
 	expiresAt := time.Now().UTC().Add(10 * time.Minute)
-	if _, err := s.dispatcher.Dispatch(ctx, "site.apply", siteID, revision, payload, idempotencyKey, expiresAt); err != nil {
+	if _, err := s.dispatcher.Dispatch(ctx, "site.rollback", siteID, revision, payload, idempotencyKey, expiresAt); err != nil {
 		_ = s.store.UpdateDeploymentStatus(ctx, d.ID, StatusFailed, nil, nil)
 		return nil, fmt.Errorf("dispatch rollback job: %w", err)
 	}

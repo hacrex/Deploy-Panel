@@ -119,6 +119,28 @@ func VolumeName(siteID, name string) string {
 	return "dpd-vol-" + siteID + "-" + name
 }
 
+// Rollback stops the site's current container and starts the previous
+// revision's image as the site's container. The previous image is pulled
+// if it is not present on the node.
+func (d *DockerDriver) Rollback(ctx context.Context, siteID, image string) error {
+	if image == "" {
+		return errors.New("rollback: image is required")
+	}
+	name := siteContainerName(siteID)
+
+	// Stop and remove the current container, if any. Failures are ignored:
+	// the container may not exist, and rm -f covers both cases.
+	exec.CommandContext(ctx, "docker", "stop", name).Run()     // nolint:errcheck
+	exec.CommandContext(ctx, "docker", "rm", "-f", name).Run() // nolint:errcheck
+
+	args := []string{"run", "-d", "--name", name, image}
+	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("start rollback image %q: %w: %s", image, err, out)
+	}
+	return nil
+}
+
 // Remove stops and removes the container for a site.
 func (d *DockerDriver) Remove(ctx context.Context, siteID string) error {
 	name := siteContainerName(siteID)

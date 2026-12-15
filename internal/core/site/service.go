@@ -525,11 +525,11 @@ func (s *Service) DetachVolume(ctx context.Context, actor Actor, siteID, volumeI
 func validateCreateVolume(in CreateVolumeInput) error {
 	if !validVolumeName(in.Name) {
 		return fmt.Errorf("%w: bad volume name %q", ErrInvalidInput, in.Name)
-		}
-		if !validMountPath(in.MountPath) {
-			return fmt.Errorf("mount_path must be an absolute path without '..': %w", ErrInvalidInput)
-		}
-		if in.SizeMB < 0 {
+	}
+	if !validMountPath(in.MountPath) {
+		return fmt.Errorf("mount_path must be an absolute path without '..': %w", ErrInvalidInput)
+	}
+	if in.SizeMB < 0 {
 		return fmt.Errorf("%w: size_mb must not be negative", ErrInvalidInput)
 	}
 	return nil
